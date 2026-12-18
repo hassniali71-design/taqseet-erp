@@ -1,12 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { AppSidebar } from "@/components/AppSidebar";
 import { CustomerPermanentDelete } from "@/components/CustomerPermanentDelete";
 import { DateInput } from "@/components/ui/DateInput";
+import { SearchBox } from "@/components/ui/SearchBox";
 import { RiskBadge } from "@/components/ui/StatCard";
 import {
   computeCustomerExposure,
@@ -25,7 +26,13 @@ import {
 } from "@/lib/supabase-queries";
 import { matchesSearch } from "@/lib/text-filter";
 import { useRequireSession } from "@/hooks/use-session";
-import type { Customer } from "@/types";
+import type {
+  Customer,
+  Installment,
+  InstallmentContract,
+  InstallmentPayment,
+  PromiseToPay,
+} from "@/types";
 
 export const Route = createFileRoute("/customers")({
   component: CustomersPage,
@@ -70,15 +77,73 @@ function CustomersPage() {
   // وتحصيلاته، بكلمة سر المالك على السيرفر — بدل الحذف القديم اللي كان بيرفض أي عميل له عقود.
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const gracePeriodDays = settingsData?.grace_period_days ?? 3;
+
+  // بند 98 — إجمالي المشتريات والمديونية والتقييم كانوا بيتحسبوا لكل عميل مع كل حرف في البحث أو في
+  // فورم العميل، وكل عميل بيلف على كل فواتير وعقود وأقساط وتحصيلات المحل. دلوقتي بيتحسبوا مرة واحدة
+  // لما البيانات تتغيّر، وكل عميل بياخد حاجته بس — بنفس الدوال بالظبط، فنفس الأرقام بالحرف.
+  const statsByCustomer = useMemo(() => {
+    const group = <T,>(rows: T[], key: (r: T) => string) => {
+      const m = new Map<string, T[]>();
+      for (const r of rows) {
+        const k = key(r);
+        const list = m.get(k);
+        if (list) list.push(r);
+        else m.set(k, [r]);
+      }
+      return m;
+    };
+    const salesBy = group(sales, (x) => x.customer_id ?? "");
+    const contractsBy = group<InstallmentContract>(contracts, (x) => x.customer_id);
+    const instBy = group<Installment>(installments, (x) => x.contract_id);
+    const payBy = group<InstallmentPayment>(payments, (x) => x.contract_id);
+    const promBy = group<PromiseToPay>(promises, (x) => x.contract_id);
+    const out = new Map<
+      string,
+      {
+        totalPurchased: number;
+        exposure: number;
+        assessment: ReturnType<typeof computeCustomerRiskAssessment>;
+      }
+    >();
+    for (const customer of customers) {
+      const cContracts = contractsBy.get(customer.id) ?? [];
+      const cInst: Installment[] = [];
+      const cPay: InstallmentPayment[] = [];
+      const cProm: PromiseToPay[] = [];
+      for (const c of cContracts) {
+        cInst.push(...(instBy.get(c.id) ?? []));
+        cPay.push(...(payBy.get(c.id) ?? []));
+        cProm.push(...(promBy.get(c.id) ?? []));
+      }
+      const totalPurchased =
+        (salesBy.get(customer.id) ?? []).reduce((sum, s) => sum + (s.total ?? 0), 0) +
+        cContracts.reduce((sum, c) => sum + (c.total_amount ?? 0), 0);
+      out.set(customer.id, {
+        totalPurchased,
+        exposure: computeCustomerExposure(customer.id, cContracts, cInst),
+        assessment: computeCustomerRiskAssessment(
+          customer.id,
+          cContracts,
+          cInst,
+          cPay,
+          cProm,
+          gracePeriodDays,
+        ),
+      });
+    }
+    return out;
+  }, [customers, sales, contracts, installments, payments, promises, gracePeriodDays]);
+
+  const filteredCustomers = useMemo(
+    () => customers.filter((c) => matchesSearch(search, c.name, c.code, c.phone, c.ledger_book)),
+    [customers, search],
+  );
 
   if (!session) return null;
-  const gracePeriodDays = settingsData?.grace_period_days ?? 3;
   // Extracted so nested closures below see a plain `string`, not the `Session | null` union
   // TypeScript falls back to for a captured outer variable inside a function body.
   const actorUserId = session.user_id;
-  const filteredCustomers = customers.filter((c) =>
-    matchesSearch(search, c.name, c.code, c.phone, c.ledger_book),
-  );
 
   function startCreate() {
     setForm(EMPTY_FORM);
@@ -250,11 +315,10 @@ function CustomersPage() {
 
         <label className="mt-6 block max-w-sm space-y-1">
           <span className="text-xs font-medium text-foreground">بحث عن عميل</span>
-          <input
+          <SearchBox
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={setSearch}
             placeholder="اكتب اسم العميل (أو كوده/تليفونه/دفتره)..."
-            className="form-input"
           />
         </label>
 
@@ -276,14 +340,9 @@ function CustomersPage() {
             </thead>
             <tbody>
               {filteredCustomers.map((customer) => {
-                const totalPurchased =
-                  sales
-                    .filter((s) => s.customer_id === customer.id)
-                    .reduce((sum, s) => sum + (s.total ?? 0), 0) +
-                  contracts
-                    .filter((c) => c.customer_id === customer.id)
-                    .reduce((sum, c) => sum + (c.total_amount ?? 0), 0);
-                const exposure = computeCustomerExposure(customer.id, contracts, installments);
+                const stats = statsByCustomer.get(customer.id);
+                const totalPurchased = stats?.totalPurchased ?? 0;
+                const exposure = stats?.exposure ?? 0;
                 return (
                   <tr key={customer.id} className="border-b border-border last:border-0">
                     <td className="px-4 py-3 text-muted-foreground" dir="ltr">
@@ -314,14 +373,17 @@ function CustomersPage() {
                     </td>
                     <td className="px-4 py-3">
                       <RiskBadge
-                        assessment={computeCustomerRiskAssessment(
-                          customer.id,
-                          contracts,
-                          installments,
-                          payments,
-                          promises,
-                          gracePeriodDays,
-                        )}
+                        assessment={
+                          stats?.assessment ??
+                          computeCustomerRiskAssessment(
+                            customer.id,
+                            [],
+                            [],
+                            [],
+                            [],
+                            gracePeriodDays,
+                          )
+                        }
                       />
                     </td>
                     <td className="px-4 py-3">

@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
 import { DateInput } from "@/components/ui/DateInput";
+import { SearchBox } from "@/components/ui/SearchBox";
 import { getDaysOverdue, getEffectiveInstallmentStatus, subscribeData } from "@/lib/data-store";
 import {
   dateInputToTimestamp,
@@ -63,8 +64,6 @@ function CollectionsWorkbenchPage() {
   const [, forceRerender] = useState(0);
   const [filter, setFilter] = useState<"all" | "due" | "overdue">("all");
   const [search, setSearch] = useState("");
-  const [amounts, setAmounts] = useState<Record<string, string>>({});
-  const [collectDates, setCollectDates] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -94,113 +93,135 @@ function CollectionsWorkbenchPage() {
     onError: (e) => setError(e instanceof Error ? e.message : "تعذّر إرسال التذكيرات"),
   });
 
+  const graceDays = settingsData?.grace_period_days ?? 3;
+
+  // بند 98 — الحسبة دي كانت بتتعمل مع كل حرف في البحث وكل رقم في خانة المبلغ: لكل عقد بتلف على
+  // كل أقساط المحل وكل العملاء. دلوقتي بتتعمل مرة واحدة لما البيانات نفسها تتغيّر، والأقساط بتتجمّع
+  // بالعقد في لفة واحدة. نفس الشروط ونفس الترتيب ونفس الأرقام بالحرف.
+  const rows = useMemo(() => {
+    const byContract = new Map<string, Installment[]>();
+    for (const i of allInstallments) {
+      if (i.status === "waived" || i.status === "rescheduled") continue;
+      const list = byContract.get(i.contract_id);
+      if (list) list.push(i);
+      else byContract.set(i.contract_id, [i]);
+    }
+    const codeById = new Map<string, string>();
+    for (const c of allCustomers) if (!codeById.has(c.id)) codeById.set(c.id, c.code);
+
+    const out: Row[] = [];
+    for (const contract of allContracts) {
+      if (contract.status === "settled" || contract.status === "settled_early") continue;
+      const installments = (byContract.get(contract.id) ?? [])
+        .slice()
+        .sort((a, b) => a.seq - b.seq);
+      const outstanding =
+        Math.round(
+          installments.reduce((sum, i) => sum + Math.max(0, i.amount - i.paid_amount), 0) * 100,
+        ) / 100;
+      if (outstanding <= 0) continue;
+      const nextDue = installments.find((i) => i.paid_amount < i.amount);
+      if (!nextDue) continue;
+      const effectiveStatus = getEffectiveInstallmentStatus(nextDue, graceDays);
+      out.push({
+        contractId: contract.id,
+        contractNumber: contract.contract_number,
+        customerId: contract.customer_id,
+        customerName: contract.customer_name,
+        customerCode: codeById.get(contract.customer_id) ?? "",
+        outstanding,
+        nextDue,
+        effectiveStatus,
+        daysOverdue: getDaysOverdue(nextDue),
+      });
+    }
+    out.sort((a, b) => b.daysOverdue - a.daysOverdue);
+    return out;
+  }, [allContracts, allInstallments, allCustomers, graceDays]);
+
+  const filteredRows = useMemo(
+    () =>
+      rows
+        .filter((r) => {
+          if (filter === "due") return r.effectiveStatus === "due";
+          if (filter === "overdue") return r.effectiveStatus === "overdue";
+          return true;
+        })
+        .filter((r) => matchesSearch(search, r.customerName, r.customerCode)),
+    [rows, filter, search],
+  );
+
+  const dueCount = useMemo(() => rows.filter((r) => r.effectiveStatus === "due").length, [rows]);
+  const overdueCount = useMemo(
+    () => rows.filter((r) => r.effectiveStatus === "overdue").length,
+    [rows],
+  );
+
+  // أحدث قيم بتستخدمها دالة التحصيل — عشان الدالة نفسها تفضل ثابتة وصفوف الجدول متترسمش من الأول.
+  const latest = useRef({ outbox, collectPaymentMutation, actorUserId: session?.user_id ?? null });
+  latest.current = { outbox, collectPaymentMutation, actorUserId: session?.user_id ?? null };
+
+  const handleAmountEdited = useCallback((contractId: string) => {
+    collectKeys.current.delete(contractId);
+  }, []);
+
+  const handleCollect = useCallback(
+    (row: Row, raw: string, collectDate: string, onDone: () => void) => {
+      const { outbox, collectPaymentMutation, actorUserId } = latest.current;
+      // ضد الضغط المتكرر: إيصال واحد لكل ضغطة لحد ما الحفظ يخلص (بند 71).
+      if (collectPaymentMutation.isPending || !actorUserId) return;
+      setError(null);
+      const { contractId, contractNumber, customerName } = row;
+      // التحصيلات اللي لسه مستنية النت على نفس العقد بتتطرح (بند 80).
+      const outstanding =
+        Math.round((row.outstanding - pendingCollectedFor(outbox, contractId)) * 100) / 100;
+      const amount = Number(raw);
+      if (!raw || amount <= 0) {
+        setError("أدخل مبلغ صحيح للتحصيل");
+        return;
+      }
+      if (amount > outstanding) {
+        setError(`المبلغ أكبر من المتبقي على العقد (${outstanding} ج.م)`);
+        return;
+      }
+      const key = collectKeys.current.get(contractId) ?? crypto.randomUUID();
+      collectKeys.current.set(contractId, key);
+      collectPaymentMutation.mutate(
+        {
+          contractId,
+          amount,
+          actorUserId,
+          idempotencyKey: key,
+          contractNumber,
+          customerName,
+          ...(collectDate && { createdAt: dateInputToTimestamp(collectDate) }),
+        },
+        {
+          onSuccess: (result) => {
+            playSound(result.queued ? "done" : "success");
+            collectKeys.current.delete(contractId);
+            onDone();
+            // A page-level message (not a per-row indicator) — a fully-collected overdue/due
+            // contract moves out of the current filter tab immediately, which would unmount a
+            // per-row "✓" before the user ever sees it.
+            setSuccessMessage(
+              result.queued
+                ? `اتحفظ تحصيل ${amount.toLocaleString("ar-EG")} ج.م لعقد ${contractNumber} على الجهاز — هيتبعت لوحده أول ما النت يرجع`
+                : `تم تحصيل ${amount.toLocaleString("ar-EG")} ج.م لعقد ${contractNumber} — إيصال ${result.payment.receipt_number}`,
+            );
+            setTimeout(() => setSuccessMessage(null), 4000);
+          },
+          onError: (e) => setError(e instanceof Error ? e.message : "حدث خطأ"),
+        },
+      );
+    },
+    [],
+  );
+
   if (!session) return null;
-  const actorUserId = session.user_id;
   const notificationsEnabled = Boolean(
     settingsData?.sms_notifications_enabled || settingsData?.whatsapp_notifications_enabled,
   );
-
-  const settings = settingsData ?? { grace_period_days: 3 };
-  const contracts = allContracts.filter(
-    (c) => c.status !== "settled" && c.status !== "settled_early",
-  );
-
-  const rows: Row[] = [];
-  for (const contract of contracts) {
-    const installments = allInstallments
-      .filter(
-        (i) => i.contract_id === contract.id && i.status !== "waived" && i.status !== "rescheduled",
-      )
-      .sort((a, b) => a.seq - b.seq);
-    const outstanding =
-      Math.round(
-        installments.reduce((sum, i) => sum + Math.max(0, i.amount - i.paid_amount), 0) * 100,
-      ) / 100;
-    if (outstanding <= 0) continue;
-    const nextDue = installments.find((i) => i.paid_amount < i.amount);
-    if (!nextDue) continue;
-    const effectiveStatus = getEffectiveInstallmentStatus(nextDue, settings.grace_period_days);
-    rows.push({
-      contractId: contract.id,
-      contractNumber: contract.contract_number,
-      customerId: contract.customer_id,
-      customerName: contract.customer_name,
-      customerCode: allCustomers.find((c) => c.id === contract.customer_id)?.code ?? "",
-      outstanding,
-      nextDue,
-      effectiveStatus,
-      daysOverdue: getDaysOverdue(nextDue),
-    });
-  }
-
-  rows.sort((a, b) => b.daysOverdue - a.daysOverdue);
-
-  const filteredRows = rows
-    .filter((r) => {
-      if (filter === "due") return r.effectiveStatus === "due";
-      if (filter === "overdue") return r.effectiveStatus === "overdue";
-      return true;
-    })
-    .filter((r) => matchesSearch(search, r.customerName, r.customerCode));
-
-  const dueCount = rows.filter((r) => r.effectiveStatus === "due").length;
-  const overdueCount = rows.filter((r) => r.effectiveStatus === "overdue").length;
-
-  function handleCollect(
-    contractId: string,
-    contractNumber: string,
-    customerName: string,
-    lastKnownOutstanding: number,
-  ) {
-    // ضد الضغط المتكرر: إيصال واحد لكل ضغطة لحد ما الحفظ يخلص (بند 71).
-    if (collectPaymentMutation.isPending) return;
-    setError(null);
-    // التحصيلات اللي لسه مستنية النت على نفس العقد بتتطرح (بند 80).
-    const outstanding =
-      Math.round((lastKnownOutstanding - pendingCollectedFor(outbox, contractId)) * 100) / 100;
-    const raw = amounts[contractId];
-    const amount = Number(raw);
-    if (!raw || amount <= 0) {
-      setError("أدخل مبلغ صحيح للتحصيل");
-      return;
-    }
-    if (amount > outstanding) {
-      setError(`المبلغ أكبر من المتبقي على العقد (${outstanding} ج.م)`);
-      return;
-    }
-    const collectDate = collectDates[contractId];
-    const key = collectKeys.current.get(contractId) ?? crypto.randomUUID();
-    collectKeys.current.set(contractId, key);
-    collectPaymentMutation.mutate(
-      {
-        contractId,
-        amount,
-        actorUserId,
-        idempotencyKey: key,
-        contractNumber,
-        customerName,
-        ...(collectDate && { createdAt: dateInputToTimestamp(collectDate) }),
-      },
-      {
-        onSuccess: (result) => {
-          playSound(result.queued ? "done" : "success");
-          collectKeys.current.delete(contractId);
-          setAmounts((prev) => ({ ...prev, [contractId]: "" }));
-          setCollectDates((prev) => ({ ...prev, [contractId]: "" }));
-          // A page-level message (not a per-row indicator) — a fully-collected overdue/due
-          // contract moves out of the current filter tab immediately, which would unmount a
-          // per-row "✓" before the user ever sees it.
-          setSuccessMessage(
-            result.queued
-              ? `اتحفظ تحصيل ${amount.toLocaleString("ar-EG")} ج.م لعقد ${contractNumber} على الجهاز — هيتبعت لوحده أول ما النت يرجع`
-              : `تم تحصيل ${amount.toLocaleString("ar-EG")} ج.م لعقد ${contractNumber} — إيصال ${result.payment.receipt_number}`,
-          );
-          setTimeout(() => setSuccessMessage(null), 4000);
-        },
-        onError: (e) => setError(e instanceof Error ? e.message : "حدث خطأ"),
-      },
-    );
-  }
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -238,11 +259,11 @@ function CollectionsWorkbenchPage() {
           </button>
         </div>
 
-        <input
+        <SearchBox
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={setSearch}
           placeholder="بحث باسم العميل أو كوده..."
-          className="form-input mt-3"
+          className="mt-3"
         />
 
         {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
@@ -263,81 +284,14 @@ function CollectionsWorkbenchPage() {
             </thead>
             <tbody>
               {filteredRows.map((row) => (
-                <tr key={row.contractId} className="border-b border-border last:border-0">
-                  <td className="px-4 py-3 font-medium text-foreground">
-                    <Link
-                      to="/contracts/$id"
-                      params={{ id: row.contractId }}
-                      className="text-primary hover:underline"
-                      dir="ltr"
-                    >
-                      {row.contractNumber}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">{row.customerName}</td>
-                  <td className="px-4 py-3 text-muted-foreground" dir="ltr">
-                    {row.nextDue.amount.toLocaleString("ar-EG")} ج.م —{" "}
-                    {new Date(row.nextDue.due_date).toLocaleDateString("ar-EG")}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_CLASS[row.effectiveStatus]}`}
-                    >
-                      {STATUS_LABEL[row.effectiveStatus]}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground" dir="ltr">
-                    {row.effectiveStatus === "overdue" ? row.daysOverdue : "—"}
-                  </td>
-                  <td className="px-4 py-3 font-medium text-foreground" dir="ltr">
-                    {row.outstanding.toLocaleString("ar-EG")} ج.م
-                    {pendingCollectedFor(outbox, row.contractId) > 0 && (
-                      <span className="block text-xs font-normal text-warning">
-                        منه {pendingCollectedFor(outbox, row.contractId).toLocaleString("ar-EG")}{" "}
-                        ج.م مستني النت
-                      </span>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min="0"
-                        max={row.outstanding}
-                        placeholder="المبلغ"
-                        value={amounts[row.contractId] ?? ""}
-                        onChange={(e) => {
-                          collectKeys.current.delete(row.contractId);
-                          setAmounts((prev) => ({ ...prev, [row.contractId]: e.target.value }));
-                        }}
-                        className="form-input w-24"
-                        dir="ltr"
-                      />
-                      <DateInput
-                        title="تاريخ التحصيل (سيبه فاضي لو دلوقتي)"
-                        value={collectDates[row.contractId] ?? ""}
-                        onChange={(v) =>
-                          setCollectDates((prev) => ({ ...prev, [row.contractId]: v }))
-                        }
-                        className="w-44"
-                      />
-                      <button
-                        onClick={() =>
-                          handleCollect(
-                            row.contractId,
-                            row.contractNumber,
-                            row.customerName,
-                            row.outstanding,
-                          )
-                        }
-                        disabled={collectPaymentMutation.isPending}
-                        className="rounded-md border border-input px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-50"
-                      >
-                        {collectPaymentMutation.isPending ? "..." : "تحصيل"}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                <CollectionRow
+                  key={row.contractId}
+                  row={row}
+                  pendingAmount={pendingCollectedFor(outbox, row.contractId)}
+                  isPending={collectPaymentMutation.isPending}
+                  onAmountEdited={handleAmountEdited}
+                  onCollect={handleCollect}
+                />
               ))}
               {filteredRows.length === 0 && (
                 <tr>
@@ -376,3 +330,95 @@ function FilterButton({
     </button>
   );
 }
+
+/** بند 98 — صف واحد في جدول التحصيل. خانة المبلغ والتاريخ جوه الصف نفسه، فالكتابة فيها مبترسمش
+ * باقي الجدول، والبحث مبيرسمش غير الصفوف اللي اتغيّرت. نفس الشكل ونفس الخانات بالحرف. */
+const CollectionRow = memo(function CollectionRow({
+  row,
+  pendingAmount,
+  isPending,
+  onAmountEdited,
+  onCollect,
+}: {
+  row: Row;
+  pendingAmount: number;
+  isPending: boolean;
+  onAmountEdited: (contractId: string) => void;
+  onCollect: (row: Row, amount: string, collectDate: string, onDone: () => void) => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [collectDate, setCollectDate] = useState("");
+
+  return (
+    <tr className="border-b border-border last:border-0">
+      <td className="px-4 py-3 font-medium text-foreground">
+        <Link
+          to="/contracts/$id"
+          params={{ id: row.contractId }}
+          className="text-primary hover:underline"
+          dir="ltr"
+        >
+          {row.contractNumber}
+        </Link>
+      </td>
+      <td className="px-4 py-3 text-muted-foreground">{row.customerName}</td>
+      <td className="px-4 py-3 text-muted-foreground" dir="ltr">
+        {row.nextDue.amount.toLocaleString("ar-EG")} ج.م —{" "}
+        {new Date(row.nextDue.due_date).toLocaleDateString("ar-EG")}
+      </td>
+      <td className="px-4 py-3">
+        <span
+          className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_CLASS[row.effectiveStatus]}`}
+        >
+          {STATUS_LABEL[row.effectiveStatus]}
+        </span>
+      </td>
+      <td className="px-4 py-3 text-muted-foreground" dir="ltr">
+        {row.effectiveStatus === "overdue" ? row.daysOverdue : "—"}
+      </td>
+      <td className="px-4 py-3 font-medium text-foreground" dir="ltr">
+        {row.outstanding.toLocaleString("ar-EG")} ج.م
+        {pendingAmount > 0 && (
+          <span className="block text-xs font-normal text-warning">
+            منه {pendingAmount.toLocaleString("ar-EG")} ج.م مستني النت
+          </span>
+        )}
+      </td>
+      <td className="whitespace-nowrap px-4 py-3">
+        <div className="flex items-center gap-2">
+          <input
+            type="number"
+            min="0"
+            max={row.outstanding}
+            placeholder="المبلغ"
+            value={amount}
+            onChange={(e) => {
+              onAmountEdited(row.contractId);
+              setAmount(e.target.value);
+            }}
+            className="form-input w-24"
+            dir="ltr"
+          />
+          <DateInput
+            title="تاريخ التحصيل (سيبه فاضي لو دلوقتي)"
+            value={collectDate}
+            onChange={setCollectDate}
+            className="w-44"
+          />
+          <button
+            onClick={() =>
+              onCollect(row, amount, collectDate, () => {
+                setAmount("");
+                setCollectDate("");
+              })
+            }
+            disabled={isPending}
+            className="rounded-md border border-input px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-50"
+          >
+            {isPending ? "..." : "تحصيل"}
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+});

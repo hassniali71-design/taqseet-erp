@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { SearchBox } from "@/components/ui/SearchBox";
 import { LabeledValue } from "@/components/ui/LabeledValue";
 import { subscribeData } from "@/lib/data-store";
 import { exportPartnerStatementCsv } from "@/lib/partner-export";
@@ -742,11 +743,11 @@ function PartnerDetailPage() {
     );
     return (
       <>
-        <input
+        <SearchBox
           value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
+          onChange={onSearchChange}
           placeholder="بحث بالنوع أو السبب/المرجع..."
-          className="form-input mt-3"
+          className="mt-3"
         />
         <div className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full text-right text-sm">

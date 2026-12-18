@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { SearchBox } from "@/components/ui/SearchBox";
 import {
   useApproveExpense,
   useCurrentTenantSettings,
@@ -217,11 +218,11 @@ function ExpensesPage() {
           {error && <p className="text-sm text-destructive">{error}</p>}
         </form>
 
-        <input
+        <SearchBox
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={setSearch}
           placeholder="بحث بالنوع أو السبب..."
-          className="form-input mt-6"
+          className="mt-6"
         />
         <div className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full text-right text-sm">

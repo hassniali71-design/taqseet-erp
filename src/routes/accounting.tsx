@@ -3,6 +3,7 @@ import { useTenantFeatures } from "@/hooks/use-tenant-features";
 import { useEffect, useState } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { SearchBox } from "@/components/ui/SearchBox";
 import { subscribeData } from "@/lib/data-store";
 import { useJournalEntries } from "@/lib/supabase-queries";
 import { matchesSearch } from "@/lib/text-filter";
@@ -79,11 +80,11 @@ function AccountingPage() {
 
         <section className="mt-8">
           <h2 className="text-lg font-bold text-foreground">القيود التلقائية</h2>
-          <input
+          <SearchBox
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={setSearch}
             placeholder="بحث برقم القيد أو الوصف..."
-            className="form-input mt-3"
+            className="mt-3"
           />
           <div className="mt-3 max-h-[40rem] space-y-3 overflow-y-auto">
             {entries

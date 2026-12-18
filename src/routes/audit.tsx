@@ -3,6 +3,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useState } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { SearchBox } from "@/components/ui/SearchBox";
 import {
   useAuditLogs,
   useDeleteAllAuditLogs,
@@ -136,11 +137,11 @@ function AuditPage() {
         )}
         {isLoading && <p className="mt-4 text-sm text-muted-foreground">جارٍ التحميل...</p>}
 
-        <input
+        <SearchBox
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={setSearch}
           placeholder="بحث بالعملية أو الكيان أو المستخدم أو السبب..."
-          className="form-input mt-6"
+          className="mt-6"
         />
         <div className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full text-right text-sm">

@@ -3,6 +3,7 @@ import { ArrowDownCircle, ArrowUpCircle, Wallet } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { SearchBox } from "@/components/ui/SearchBox";
 import { LabeledValue } from "@/components/ui/LabeledValue";
 import { StatCard } from "@/components/ui/StatCard";
 import { TreasuryGuide } from "@/components/ui/TreasuryGuide";
@@ -705,11 +706,11 @@ function TreasuryPage() {
 
         <section className="mt-8">
           <h2 className="text-lg font-bold text-foreground">سجل حركة الخزينة</h2>
-          <input
+          <SearchBox
             value={movementSearch}
-            onChange={(e) => setMovementSearch(e.target.value)}
+            onChange={setMovementSearch}
             placeholder="بحث بالنوع أو المرجع..."
-            className="form-input mt-3"
+            className="mt-3"
           />
           <div className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card">
             <table className="w-full text-right text-sm">

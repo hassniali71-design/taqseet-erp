@@ -3,6 +3,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { SearchBox } from "@/components/ui/SearchBox";
 import { DateInput } from "@/components/ui/DateInput";
 import { subscribeData } from "@/lib/data-store";
 import {
@@ -337,12 +338,7 @@ function PartnersPage() {
 
         <label className="mt-6 block max-w-sm space-y-1">
           <span className="text-xs font-medium text-foreground">بحث بالاسم</span>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="ابحث عن شريك..."
-            className="form-input"
-          />
+          <SearchBox value={query} onChange={setQuery} placeholder="ابحث عن شريك..." />
         </label>
 
         <div className="mt-4 grid max-h-[48rem] grid-cols-1 gap-4 overflow-y-auto sm:grid-cols-2">

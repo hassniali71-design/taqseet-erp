@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { SearchBox } from "@/components/ui/SearchBox";
 import { SearchPicker } from "@/components/ui/SearchPicker";
 import {
   useCreateExchange,
@@ -197,10 +198,9 @@ function NewExchangePage() {
           <div className="mt-4">
             <label className="block max-w-sm space-y-1">
               <span className="text-xs font-medium text-foreground">ابحث برقم الفاتورة</span>
-              <input
+              <SearchBox
                 value={invoiceQuery}
-                onChange={(e) => setInvoiceQuery(e.target.value)}
-                className="form-input"
+                onChange={setInvoiceQuery}
                 dir="ltr"
                 placeholder="INV-2026-000001"
               />

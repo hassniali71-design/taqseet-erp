@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { SearchBox } from "@/components/ui/SearchBox";
 import {
   computeProductStock,
   useAdjustStock,
@@ -101,9 +102,9 @@ function StockCountPage() {
 
         <label className="mt-4 block max-w-sm space-y-1">
           <span className="text-xs font-medium text-foreground">بحث باسم الجهاز</span>
-          <input
+          <SearchBox
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={setSearch}
             className="form-input"
             placeholder="اكتب اسم الجهاز..."
           />
