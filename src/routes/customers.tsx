@@ -26,6 +26,7 @@ import {
 } from "@/lib/supabase-queries";
 import { matchesSearch } from "@/lib/text-filter";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedScroll, useRememberedState } from "@/hooks/use-remembered-state";
 import type {
   Customer,
   Installment,
@@ -76,7 +77,7 @@ function CustomersPage() {
   // زرار "حذف" بيفتح نفس الحذف النهائي الكامل بتاع الإعدادات (بند 75): العميل بكل عقوده وأقساطه
   // وتحصيلاته، بكلمة سر المالك على السيرفر — بدل الحذف القديم اللي كان بيرفض أي عميل له عقود.
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useRememberedState("customers:q", "");
   const gracePeriodDays = settingsData?.grace_period_days ?? 3;
 
   // بند 98 — إجمالي المشتريات والمديونية والتقييم كانوا بيتحسبوا لكل عميل مع كل حرف في البحث أو في
@@ -139,6 +140,8 @@ function CustomersPage() {
     () => customers.filter((c) => matchesSearch(search, c.name, c.code, c.phone, c.ledger_book)),
     [customers, search],
   );
+
+  const tableScroll = useRememberedScroll("customers", filteredCustomers.length);
 
   if (!session) return null;
   // Extracted so nested closures below see a plain `string`, not the `Session | null` union
@@ -322,7 +325,10 @@ function CustomersPage() {
           />
         </label>
 
-        <div className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card">
+        <div
+          ref={tableScroll}
+          className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card"
+        >
           <table className="w-full text-right text-sm">
             <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
               <tr>

@@ -11,6 +11,7 @@ import {
   useProductSerials,
 } from "@/lib/supabase-queries";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedState } from "@/hooks/use-remembered-state";
 import { useTenantFeatures } from "@/hooks/use-tenant-features";
 import { useErrorSound } from "@/hooks/use-error-sound";
 import { playSound } from "@/lib/sounds";
@@ -21,7 +22,7 @@ export const Route = createFileRoute("/stock-count")({
 
 function StockCountPage() {
   const session = useRequireSession();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useRememberedState("stock-count:q", "");
   const [actuals, setActuals] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +30,10 @@ function StockCountPage() {
   const [savedId, setSavedId] = useState<string | null>(null);
   // بند 90 — فلتر أجهزة/أدوات في محل الأدوات بس؛ مقفول = القايمة زي ما هي.
   const { goods_enabled: goodsEnabled } = useTenantFeatures(session?.tenant_id);
-  const [kindFilter, setKindFilter] = useState<"all" | "device" | "goods">("all");
+  const [kindFilter, setKindFilter] = useRememberedState<"all" | "device" | "goods">(
+    "stock-count:kind",
+    "all",
+  );
 
   const { data: allProducts = [] } = useProducts(session?.tenant_id);
   const { data: allSerials = [] } = useProductSerials(session?.tenant_id);

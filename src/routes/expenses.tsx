@@ -14,6 +14,7 @@ import {
 } from "@/lib/supabase-queries";
 import { matchesSearch } from "@/lib/text-filter";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedScroll, useRememberedState } from "@/hooks/use-remembered-state";
 import { useErrorSound } from "@/hooks/use-error-sound";
 import { playSound } from "@/lib/sounds";
 
@@ -31,7 +32,7 @@ function ExpensesPage() {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   useErrorSound(error);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useRememberedState("expenses:q", "");
 
   const { data: settingsData } = useCurrentTenantSettings(session?.tenant_id);
   const { data: allAccounts = [] } = useTreasuryAccounts(session?.tenant_id);
@@ -40,6 +41,8 @@ function ExpensesPage() {
   const { data: users = [] } = useUsers(session?.tenant_id);
   const recordExpenseMutation = useRecordExpense(session?.tenant_id);
   const approveExpenseMutation = useApproveExpense(session?.tenant_id);
+
+  const tableScroll = useRememberedScroll("expenses", allExpenses.length);
 
   if (!session) return null;
   const actorUserId = session.user_id;
@@ -224,7 +227,10 @@ function ExpensesPage() {
           placeholder="بحث بالنوع أو السبب..."
           className="mt-6"
         />
-        <div className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card">
+        <div
+          ref={tableScroll}
+          className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card"
+        >
           <table className="w-full text-right text-sm">
             <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
               <tr>

@@ -24,6 +24,7 @@ import {
   useTreasuryMovements,
 } from "@/lib/supabase-queries";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedScroll, useRememberedState } from "@/hooks/use-remembered-state";
 import { useErrorSound } from "@/hooks/use-error-sound";
 import { playSound } from "@/lib/sounds";
 import type { TreasuryAccount, TreasuryMovement } from "@/types";
@@ -84,7 +85,7 @@ function TreasuryPage() {
   const [newAccountName, setNewAccountName] = useState("");
   const [newAccountKind, setNewAccountKind] = useState<TreasuryAccount["kind"]>("cashier");
   const [newAccountOpeningBalance, setNewAccountOpeningBalance] = useState("");
-  const [movementSearch, setMovementSearch] = useState("");
+  const [movementSearch, setMovementSearch] = useRememberedState("treasury:q", "");
 
   useEffect(() => subscribeData(() => forceRerender((n) => n + 1)), []);
 
@@ -99,6 +100,8 @@ function TreasuryPage() {
   const openShiftMutation = useOpenShift(session?.tenant_id);
   const closeShiftMutation = useCloseShift(session?.tenant_id);
   const markReviewedMutation = useMarkShiftReviewed(session?.tenant_id);
+
+  const movementsScroll = useRememberedScroll("treasury:movements", allMovements.length);
 
   if (!session) return null;
   const actorUserId = session.user_id;
@@ -712,7 +715,10 @@ function TreasuryPage() {
             placeholder="بحث بالنوع أو المرجع..."
             className="mt-3"
           />
-          <div className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card">
+          <div
+            ref={movementsScroll}
+            className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card"
+          >
             <table className="w-full text-right text-sm">
               <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
                 <tr>

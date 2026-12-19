@@ -24,6 +24,7 @@ import {
 } from "@/lib/supabase-queries";
 import { useOwnerPasswordConfirm } from "@/hooks/use-owner-password-confirm";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedState } from "@/hooks/use-remembered-state";
 import { useTenantFeatures } from "@/hooks/use-tenant-features";
 import { CapitalPoolPanel } from "@/components/CapitalPoolPanel";
 import type { Partner } from "@/types";
@@ -56,7 +57,7 @@ function PartnersPage() {
   const [, forceRerender] = useState(0);
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useRememberedState("partners:q", "");
   const [actionForId, setActionForId] = useState<string | null>(null);
   const [actionMode, setActionMode] = useState<"funding" | "withdrawal">("funding");
   const [actionAmount, setActionAmount] = useState("");

@@ -72,6 +72,9 @@ export function KeyboardShortcuts({ items }: { items: ShortcutItem[] }) {
       <p className="text-muted-foreground">
         من أي صفحة، حتى وإنت بتكتب: دوس الزرار وتروح للصفحة على طول.
       </p>
+      <p className="mt-2 text-muted-foreground">
+        رجوع خطوة لورا: <Kbd k="Alt+←" /> في أي وقت، أو <Kbd k="Backspace" /> وإنت مش بتكتب في خانة.
+      </p>
       <div className="mt-3 max-h-[60vh] overflow-y-auto rounded-md border border-border">
         <table className="keep-table w-full text-sm">
           <tbody>

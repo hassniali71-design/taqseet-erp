@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
 import { CustomerStatement } from "@/components/CustomerStatement";
 import { DateInput } from "@/components/ui/DateInput";
 import { SalesTrendChart } from "@/components/ui/Charts";
+import { SearchBox } from "@/components/ui/SearchBox";
 import { SearchPicker } from "@/components/ui/SearchPicker";
 import { Panel, StatCard } from "@/components/ui/StatCard";
 import { CONTRACT_STATUS_LABEL } from "@/lib/contract-status";
@@ -24,6 +25,8 @@ import {
   useTreasuryMovements,
 } from "@/lib/supabase-queries";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedScroll, useRememberedState } from "@/hooks/use-remembered-state";
+import { matchesSearch } from "@/lib/text-filter";
 import type { AccountCode } from "@/types";
 
 export const Route = createFileRoute("/reports")({
@@ -60,10 +63,18 @@ function daysAgo(days: number): Date {
 
 function ReportsPage() {
   const session = useRequireSession();
-  const [tab, setTab] = useState<Tab>("sales");
-  const [fromDate, setFromDate] = useState(() => daysAgo(30).toISOString().slice(0, 10));
-  const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [statementCustomerId, setStatementCustomerId] = useState("");
+  // بند 99 — التاب والتواريخ والعميل المختار بيفضلوا لما يروح صفحة ويرجع.
+  const [tab, setTab] = useRememberedState<Tab>("reports:tab", "sales");
+  const [fromDate, setFromDate] = useRememberedState("reports:from", () =>
+    daysAgo(30).toISOString().slice(0, 10),
+  );
+  const [toDate, setToDate] = useRememberedState("reports:to", () =>
+    new Date().toISOString().slice(0, 10),
+  );
+  const [statementCustomerId, setStatementCustomerId] = useRememberedState(
+    "reports:statement-customer",
+    "",
+  );
 
   if (!session) return null;
 
@@ -130,7 +141,9 @@ function ReportsPage() {
 function SalesReport({ from, to, tenantId }: { from: number; to: number; tenantId: string }) {
   const { data: allSales = [] } = useSales(tenantId);
   const { data: allContracts = [] } = useInstallmentContracts(tenantId);
-  const [chartMonth, setChartMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [chartMonth, setChartMonth] = useRememberedState("reports:chart-month", () =>
+    new Date().toISOString().slice(0, 7),
+  );
   const sales = allSales
     .filter((s) => {
       const t = new Date(s.created_at).getTime();
@@ -246,11 +259,56 @@ function SalesReport({ from, to, tenantId }: { from: number; to: number; tenantI
 function ContractsReport({ tenantId }: { tenantId: string }) {
   const { data: contractsData = [] } = useInstallmentContracts(tenantId);
   const { data: allInstallments = [] } = useInstallments(tenantId);
-  const contracts = [...contractsData].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const { data: customers = [] } = useCustomers(tenantId);
+  // بند 99 — بحث باسم العميل أو كوده أو رقم العقد، والبحث بيفضل لما يرجع للصفحة.
+  const [search, setSearch] = useRememberedState("reports:contracts:q", "");
+
+  // المتبقي لكل عقد مرة واحدة لما البيانات تتغيّر (مش لكل عقد لفة على كل الأقساط) — نفس الحسبة.
+  const rows = useMemo(() => {
+    const remainingBy = new Map<string, number>();
+    for (const i of allInstallments) {
+      if (i.status === "waived") continue;
+      remainingBy.set(
+        i.contract_id,
+        (remainingBy.get(i.contract_id) ?? 0) + Math.max(0, i.amount - i.paid_amount),
+      );
+    }
+    const codeBy = new Map(customers.map((c) => [c.id, c.code]));
+    return [...contractsData]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((c) => ({
+        contract: c,
+        remaining: remainingBy.get(c.id) ?? 0,
+        customerCode: codeBy.get(c.customer_id) ?? "",
+      }));
+  }, [contractsData, allInstallments, customers]);
+
+  const filtered = useMemo(
+    () =>
+      rows.filter((r) =>
+        matchesSearch(search, r.contract.customer_name, r.customerCode, r.contract.contract_number),
+      ),
+    [rows, search],
+  );
+  const scrollRef = useRememberedScroll("reports:contracts", filtered.length);
 
   return (
     <section className="mt-6">
-      <div className="max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card">
+      <SearchBox
+        value={search}
+        onChange={setSearch}
+        placeholder="بحث باسم العميل أو كوده أو رقم العقد..."
+        className="max-w-md"
+      />
+      <p className="mt-2 text-xs text-muted-foreground">
+        {search.trim()
+          ? `${filtered.length.toLocaleString("ar-EG")} عقد من ${rows.length.toLocaleString("ar-EG")}`
+          : `${rows.length.toLocaleString("ar-EG")} عقد`}
+      </p>
+      <div
+        ref={scrollRef}
+        className="mt-2 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card"
+      >
         <table className="w-full text-right text-sm">
           <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
             <tr>
@@ -262,39 +320,42 @@ function ContractsReport({ tenantId }: { tenantId: string }) {
             </tr>
           </thead>
           <tbody>
-            {contracts.map((c) => {
-              const remaining = allInstallments
-                .filter((i) => i.contract_id === c.id && i.status !== "waived")
-                .reduce((sum, i) => sum + Math.max(0, i.amount - i.paid_amount), 0);
-              return (
-                <tr key={c.id} className="border-b border-border last:border-0">
-                  <td className="px-4 py-3 font-medium text-foreground">
-                    <Link
-                      to="/contracts/$id"
-                      params={{ id: c.id }}
-                      className="text-primary hover:underline"
-                      dir="ltr"
-                    >
-                      {c.contract_number}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">{c.customer_name}</td>
-                  <td className="px-4 py-3 text-muted-foreground" dir="ltr">
-                    {(c.total_amount ?? 0).toLocaleString("ar-EG")}
-                  </td>
-                  <td className="px-4 py-3 font-medium text-foreground" dir="ltr">
-                    {remaining.toLocaleString("ar-EG")}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {CONTRACT_STATUS_LABEL[c.status]}
-                  </td>
-                </tr>
-              );
-            })}
-            {contracts.length === 0 && (
+            {filtered.map(({ contract: c, remaining }) => (
+              <tr key={c.id} className="border-b border-border last:border-0">
+                <td className="px-4 py-3 font-medium text-foreground">
+                  <Link
+                    to="/contracts/$id"
+                    params={{ id: c.id }}
+                    className="text-primary hover:underline"
+                    dir="ltr"
+                  >
+                    {c.contract_number}
+                  </Link>
+                </td>
+                <td className="px-4 py-3 text-muted-foreground">
+                  <Link
+                    to="/customers/$id"
+                    params={{ id: c.customer_id }}
+                    className="hover:text-primary hover:underline"
+                  >
+                    {c.customer_name}
+                  </Link>
+                </td>
+                <td className="px-4 py-3 text-muted-foreground" dir="ltr">
+                  {(c.total_amount ?? 0).toLocaleString("ar-EG")}
+                </td>
+                <td className="px-4 py-3 font-medium text-foreground" dir="ltr">
+                  {remaining.toLocaleString("ar-EG")}
+                </td>
+                <td className="px-4 py-3 text-muted-foreground">
+                  {CONTRACT_STATUS_LABEL[c.status]}
+                </td>
+              </tr>
+            ))}
+            {filtered.length === 0 && (
               <tr>
                 <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
-                  لا يوجد عقود تقسيط بعد.
+                  {rows.length === 0 ? "لا يوجد عقود تقسيط بعد." : "مفيش عقود مطابقة للبحث."}
                 </td>
               </tr>
             )}
@@ -341,7 +402,7 @@ function MovementReport({ from, to, tenantId }: { from: number; to: number; tena
   const { data: allProducts = [] } = useProducts(tenantId);
   const { data: allSales = [] } = useSales(tenantId);
   const { data: allContracts = [] } = useInstallmentContracts(tenantId);
-  const [order, setOrder] = useState<"fast" | "slow">("fast");
+  const [order, setOrder] = useRememberedState<"fast" | "slow">("reports:movement-order", "fast");
   const products = allProducts.filter((p) => p.active);
   const sales = allSales.filter((s) => {
     const t = new Date(s.created_at).getTime();
@@ -604,7 +665,7 @@ function PriceHistoryReport({
 }) {
   const { data: products = [] } = useProducts(tenantId);
   const { data: purchases = [] } = usePurchases(tenantId);
-  const [productId, setProductId] = useState("");
+  const [productId, setProductId] = useRememberedState("reports:prices-product", "");
 
   const entries = purchases
     .filter((p) => {

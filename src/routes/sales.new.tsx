@@ -38,6 +38,8 @@ import {
 } from "@/lib/supabase-queries";
 import { pendingStockEffects, useOutbox } from "@/lib/outbox";
 import { useRequireSession } from "@/hooks/use-session";
+import { forgetDraft, hasDraft, useDraftField } from "@/hooks/use-remembered-state";
+import { DraftBanner } from "@/components/DraftBanner";
 import { useTenantFeatures } from "@/hooks/use-tenant-features";
 import { unitOptionsFor, unitQtyLabel } from "@/lib/units";
 import { useErrorSound } from "@/hooks/use-error-sound";
@@ -66,20 +68,34 @@ function NewSalePage() {
   const outbox = useOutbox(session?.tenant_id);
   const navigate = useNavigate();
   const [, forceRerender] = useState(0);
-  const [customerId, setCustomerId] = useState("");
-  const [cart, setCart] = useState<CartLine[]>([]);
+  const [customerId, setCustomerId] = useDraftField("cash", "customerId", "");
+  const [cart, setCart] = useDraftField<CartLine[]>("cash", "cart", []);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [selectedSerialId, setSelectedSerialId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [selectedUnitId, setSelectedUnitId] = useState(""); // بند 89 — "" = القطعة
   const [unitPriceOverride, setUnitPriceOverride] = useState("");
-  const [discountPct, setDiscountPct] = useState("0");
-  const [returnWindowDays, setReturnWindowDays] = useState("");
-  const [saleDate, setSaleDate] = useState("");
+  const [discountPct, setDiscountPct] = useDraftField("cash", "discountPct", "0");
+  const [returnWindowDays, setReturnWindowDays] = useDraftField("cash", "returnWindowDays", "");
+  const [saleDate, setSaleDate] = useDraftField("cash", "saleDate", "");
   const [error, setError] = useState<string | null>(null);
-  const [selectedPartnerIds, setSelectedPartnerIds] = useState<string[]>([]);
-  const [partnerSplits, setPartnerSplits] = useState<Record<string, string>>({});
-  const [partnerProfitShares, setPartnerProfitShares] = useState<Record<string, string>>({});
+  // بند 99 — كان فيه فاتورة متسابة لما الصفحة فتحت؟
+  const [hadDraft, setHadDraft] = useState(() => hasDraft("cash"));
+  const [selectedPartnerIds, setSelectedPartnerIds] = useDraftField<string[]>(
+    "cash",
+    "selectedPartnerIds",
+    [],
+  );
+  const [partnerSplits, setPartnerSplits] = useDraftField<Record<string, string>>(
+    "cash",
+    "partnerSplits",
+    {},
+  );
+  const [partnerProfitShares, setPartnerProfitShares] = useDraftField<Record<string, string>>(
+    "cash",
+    "partnerProfitShares",
+    {},
+  );
 
   const [showNewCustomerForm, setShowNewCustomerForm] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState("");
@@ -118,7 +134,7 @@ function NewSalePage() {
   // بند 91 — نص دلوقتي والباقي في ميعاد؛ بند 92 — رأس مال واحد = البيع من غير اختيار شريك.
   const deferredEnabled = features.deferred_cash_enabled;
   const capitalPool = features.partners_mode === "capital_pool";
-  const [paidNow, setPaidNow] = useState("");
+  const [paidNow, setPaidNow] = useDraftField("cash", "paidNow", "");
   const { data: allPlans = [] } = useInstallmentPlans(session?.tenant_id);
   const createPlanMutation = useCreateInstallmentPlan(session?.tenant_id);
   const createContractMutation = useCreateInstallmentContract(session?.tenant_id);
@@ -384,6 +400,7 @@ function NewSalePage() {
         ...(l.serial_number && { serial_number: l.serial_number }),
       })),
     });
+    forgetDraft("cash");
     void navigate({ to: "/sales/new-installment" });
   }
 
@@ -414,6 +431,7 @@ function NewSalePage() {
         ...(saleDate && { createdAt: dateInputToTimestamp(saleDate) }),
       });
       playSound("success");
+      forgetDraft("cash");
       if (result.queued) {
         void navigate({ to: "/dashboard" });
         return;
@@ -500,6 +518,7 @@ function NewSalePage() {
             }),
           );
         }
+        forgetDraft("cash");
         void navigate({ to: "/sales/$id", params: { id: sale.id } });
       },
       onError: (e) => setError(e instanceof Error ? e.message : "حدث خطأ"),
@@ -511,6 +530,22 @@ function NewSalePage() {
       <AppSidebar session={session} />
       <main className="flex-1 mx-auto max-w-5xl px-4 py-8">
         <h1 className="text-2xl font-bold text-foreground">بيع نقدي جديد</h1>
+        <DraftBanner
+          show={hadDraft && cart.length > 0}
+          onReset={() => {
+            forgetDraft("cash");
+            setHadDraft(false);
+            setCustomerId("");
+            setCart([]);
+            setDiscountPct("0");
+            setReturnWindowDays("");
+            setSaleDate("");
+            setSelectedPartnerIds([]);
+            setPartnerSplits({});
+            setPartnerProfitShares({});
+            setPaidNow("");
+          }}
+        />
 
         <div className="mt-4">
           <label className="block max-w-sm space-y-1">

@@ -34,6 +34,8 @@ import {
   queueOfflineProduct,
 } from "@/lib/supabase-queries";
 import { useRequireSession } from "@/hooks/use-session";
+import { forgetDraft, hasDraft, useDraftField } from "@/hooks/use-remembered-state";
+import { DraftBanner } from "@/components/DraftBanner";
 import { useTenantFeatures } from "@/hooks/use-tenant-features";
 import { takeInstallmentHandoff } from "@/lib/sale-handoff";
 import { useErrorSound } from "@/hooks/use-error-sound";
@@ -60,22 +62,36 @@ function NewInstallmentSalePage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [, forceRerender] = useState(0);
-  const [customerId, setCustomerId] = useState("");
-  const [cart, setCart] = useState<CartLine[]>([]);
+  const [customerId, setCustomerId] = useDraftField("installment", "customerId", "");
+  const [cart, setCart] = useDraftField<CartLine[]>("installment", "cart", []);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [selectedSerialId, setSelectedSerialId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [unitPriceOverride, setUnitPriceOverride] = useState("");
-  const [downPayment, setDownPayment] = useState("0");
-  const [planId, setPlanId] = useState("");
-  const [customPlan, setCustomPlan] = useState(false);
-  const [customDuration, setCustomDuration] = useState("12");
-  const [customRate, setCustomRate] = useState("0");
-  const [contractDate, setContractDate] = useState("");
+  const [downPayment, setDownPayment] = useDraftField("installment", "downPayment", "0");
+  const [planId, setPlanId] = useDraftField("installment", "planId", "");
+  const [customPlan, setCustomPlan] = useDraftField("installment", "customPlan", false);
+  const [customDuration, setCustomDuration] = useDraftField("installment", "customDuration", "12");
+  const [customRate, setCustomRate] = useDraftField("installment", "customRate", "0");
+  const [contractDate, setContractDate] = useDraftField("installment", "contractDate", "");
   const [error, setError] = useState<string | null>(null);
-  const [selectedPartnerIds, setSelectedPartnerIds] = useState<string[]>([]);
-  const [partnerSplits, setPartnerSplits] = useState<Record<string, string>>({});
-  const [partnerProfitShares, setPartnerProfitShares] = useState<Record<string, string>>({});
+  // بند 99 — كان فيه فاتورة متسابة لما الصفحة فتحت؟
+  const [hadDraft, setHadDraft] = useState(() => hasDraft("installment"));
+  const [selectedPartnerIds, setSelectedPartnerIds] = useDraftField<string[]>(
+    "installment",
+    "selectedPartnerIds",
+    [],
+  );
+  const [partnerSplits, setPartnerSplits] = useDraftField<Record<string, string>>(
+    "installment",
+    "partnerSplits",
+    {},
+  );
+  const [partnerProfitShares, setPartnerProfitShares] = useDraftField<Record<string, string>>(
+    "installment",
+    "partnerProfitShares",
+    {},
+  );
 
   const [showNewCustomerForm, setShowNewCustomerForm] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState("");
@@ -85,7 +101,11 @@ function NewInstallmentSalePage() {
   const [newCustomerLedgerBook, setNewCustomerLedgerBook] = useState("");
   const [newCustomerError, setNewCustomerError] = useState<string | null>(null);
   // عميل جديد اتعمل والنت فاصل (بند 80): بيتحفظ مع العقد ويتسجّل معاه لما النت يرجع.
-  const [offlineNewCustomer, setOfflineNewCustomer] = useState<OfflineNewCustomer | null>(null);
+  const [offlineNewCustomer, setOfflineNewCustomer] = useDraftField<OfflineNewCustomer | null>(
+    "installment",
+    "offlineNewCustomer",
+    null,
+  );
 
   const [showNewProductForm, setShowNewProductForm] = useState(false);
   const [newProductName, setNewProductName] = useState("");
@@ -102,7 +122,10 @@ function NewInstallmentSalePage() {
     setCustomerId(h.customerId);
     setCart(h.items);
     setDownPayment(String(h.downPayment));
+    setHadDraft(false);
     toast.info("السلة والمدفوع جايين من البيع الكاش — اختار الخطة وأكّد");
+    // مرة واحدة بس أول ما الصفحة تفتح (الـsetters ثابتين).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // بند 92 — رأس مال واحد: مفيش اختيار شريك للصفقة.
   const capitalPool = useTenantFeatures(session?.tenant_id).partners_mode === "capital_pool";
@@ -440,6 +463,7 @@ function NewInstallmentSalePage() {
         onSuccess: (result) => {
           if (result.queued) {
             playSound("done");
+            forgetDraft("installment");
             setOfflineNewCustomer(null);
             toast.success(
               "اتحفظ كعقد مؤقت على الجهاز — هيتبعت لوحده وياخد رقمه الحقيقي أول ما النت يرجع",
@@ -448,6 +472,7 @@ function NewInstallmentSalePage() {
             return;
           }
           playSound("success");
+          forgetDraft("installment");
           void navigate({ to: "/contracts/$id", params: { id: result.contract.id } });
         },
         onError: (e) => setError(e instanceof Error ? e.message : "حدث خطأ"),
@@ -501,6 +526,25 @@ function NewInstallmentSalePage() {
       <AppSidebar session={session} />
       <main className="flex-1 mx-auto max-w-5xl px-4 py-8">
         <h1 className="text-2xl font-bold text-foreground">بيع بالتقسيط جديد</h1>
+        <DraftBanner
+          show={hadDraft && cart.length > 0}
+          onReset={() => {
+            forgetDraft("installment");
+            setHadDraft(false);
+            setCustomerId("");
+            setCart([]);
+            setDownPayment("0");
+            setPlanId("");
+            setCustomPlan(false);
+            setCustomDuration("12");
+            setCustomRate("0");
+            setContractDate("");
+            setSelectedPartnerIds([]);
+            setPartnerSplits({});
+            setPartnerProfitShares({});
+            setOfflineNewCustomer(null);
+          }}
+        />
         <p className="mt-1 text-sm text-muted-foreground">
           لازم عميل مسجّل. تختار الجهاز بسعره النقدي، وسعر التقسيط بيتحسب تلقائيًا بعد اختيار الخطة
           والفايدة تحت.

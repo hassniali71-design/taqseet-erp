@@ -13,6 +13,7 @@ import {
 import { matchesSearch } from "@/lib/text-filter";
 import { useOwnerPasswordConfirm } from "@/hooks/use-owner-password-confirm";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedScroll, useRememberedState } from "@/hooks/use-remembered-state";
 
 export const Route = createFileRoute("/audit")({
   component: AuditPage,
@@ -74,7 +75,9 @@ function AuditPage() {
   const deleteAllMutation = useDeleteAllAuditLogs(session?.tenant_id);
   const { requestConfirm, dialog: passwordDialog } = useOwnerPasswordConfirm();
   const [actionError, setActionError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useRememberedState("audit:q", "");
+
+  const tableScroll = useRememberedScroll("audit", logs.length);
 
   if (!session) return null;
 
@@ -143,7 +146,10 @@ function AuditPage() {
           placeholder="بحث بالعملية أو الكيان أو المستخدم أو السبب..."
           className="mt-6"
         />
-        <div className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card">
+        <div
+          ref={tableScroll}
+          className="mt-3 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card"
+        >
           <table className="w-full text-right text-sm">
             <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
               <tr>

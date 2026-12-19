@@ -8,6 +8,7 @@ import { subscribeData } from "@/lib/data-store";
 import { useJournalEntries } from "@/lib/supabase-queries";
 import { matchesSearch } from "@/lib/text-filter";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedState } from "@/hooks/use-remembered-state";
 import type { AccountCode } from "@/types";
 
 export const Route = createFileRoute("/accounting")({
@@ -30,7 +31,7 @@ function AccountingPage() {
   // بند 93 — حساب العربون بيظهر بس في المحل اللي فيه الحساب الجاري (مقفول = الشجرة زي ما هي).
   const customerAccountsOn = useTenantFeatures(session?.tenant_id).customer_accounts_enabled;
   const [, forceRerender] = useState(0);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useRememberedState("accounting:q", "");
 
   useEffect(() => subscribeData(() => forceRerender((n) => n + 1)), []);
 

@@ -39,6 +39,9 @@ import { InstallAppButton } from "@/components/InstallAppButton";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { SoundToggleButton } from "@/components/SoundSettings";
 import { forgetPushOnSignOut } from "@/lib/push";
+import { forgetRememberedPages } from "@/hooks/use-remembered-state";
+import { BackButton } from "@/components/BackButton";
+import { useBackShortcut } from "@/hooks/use-go-back";
 import { Kbd, KeyboardShortcuts, type ShortcutItem } from "@/components/KeyboardShortcuts";
 import { HELP_SHORTCUT, assignShortcuts, openShortcutsHelp } from "@/lib/shortcuts";
 import { hydrateFromLocal } from "@/lib/table-sync";
@@ -157,6 +160,8 @@ export function AppSidebar({ session }: { session: Session }) {
   const navigate = useNavigate();
   // الشريط الجانبي موجود في كل صفحة جوه النظام — مكان واحد يفضل الاشتراك فيه شغال طول الجلسة.
   useRealtimeSync(session.tenant_id);
+  // بند 99 — Backspace (وهو مش بيكتب) أو Alt + ← بيرجّع خطوة.
+  useBackShortcut();
   // نسخة الجهاز تتعرض فورًا (حتى من غير نت) والمزامنة تكمّل في الخلفية — بند 79.
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -286,6 +291,7 @@ export function AppSidebar({ session }: { session: Session }) {
             }
             // التليفون ده مايوصلوش إشعارات الحساب ده تاني (بند 84) — قبل الخروج والجلسة لسه شغالة.
             await forgetPushOnSignOut();
+            forgetRememberedPages();
             signOut();
             void navigate({ to: "/login" });
           }}
@@ -326,6 +332,10 @@ export function AppSidebar({ session }: { session: Session }) {
       )}
       {/* الكمبيوتر والتابلت العريض: القايمة الجانبية زي ما هي. */}
       <aside className="hidden w-64 shrink-0 flex-col border-l border-sidebar-border bg-sidebar text-sidebar-foreground md:flex">
+        {/* بند 99 — زرار الرجوع على الكمبيوتر: أول حاجة في القايمة، في كل صفحة. */}
+        <div className="no-print sticky top-0 z-10 bg-sidebar px-3 py-2">
+          <BackButton className="w-full justify-center" />
+        </div>
         {content}
       </aside>
 
@@ -348,6 +358,7 @@ export function AppSidebar({ session }: { session: Session }) {
           >
             <Menu className="h-5 w-5" />
           </button>
+          <BackButton compact />
         </div>
       </header>
 

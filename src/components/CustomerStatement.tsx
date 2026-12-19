@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { usePermissions } from "@/hooks/use-permissions";
@@ -64,6 +65,8 @@ export function CustomerStatement({
     label: string;
     amount: number;
     payment?: InstallmentPayment;
+    /** بند 99 — السطر بيفتح الحاجة نفسها: العقد (للعقد وتحصيلاته) أو الفاتورة (للفاتورة ومرتجعها). */
+    open: { to: "/contracts/$id" | "/sales/$id"; id: string };
   };
   const rows: Row[] = [
     ...sales.map((s) => ({
@@ -71,12 +74,14 @@ export function CustomerStatement({
       date: s.created_at,
       label: `فاتورة ${s.invoice_number}`,
       amount: s.total ?? 0,
+      open: { to: "/sales/$id" as const, id: s.id },
     })),
     ...contracts.map((c) => ({
       key: `c-${c.id}`,
       date: c.created_at,
       label: `عقد تقسيط ${c.contract_number}`,
       amount: c.total_amount ?? 0,
+      open: { to: "/contracts/$id" as const, id: c.id },
     })),
     ...payments.map((p) => ({
       key: `p-${p.id}`,
@@ -84,12 +89,14 @@ export function CustomerStatement({
       label: `تحصيل ${p.receipt_number}`,
       amount: -p.amount,
       payment: p,
+      open: { to: "/contracts/$id" as const, id: p.contract_id },
     })),
     ...returns.map((r) => ({
       key: `r-${r.id}`,
       date: r.created_at,
       label: `مرتجع ${r.return_number}`,
       amount: -r.refund_amount,
+      open: { to: "/sales/$id" as const, id: r.sale_id },
     })),
   ].sort((a, b) => a.date.localeCompare(b.date));
   const balance = rows.reduce((sum, r) => sum + r.amount, 0);
@@ -248,7 +255,16 @@ export function CustomerStatement({
               }
               return (
                 <tr key={r.key} className="border-b border-border last:border-0">
-                  <td className="px-4 py-3 text-foreground">{r.label}</td>
+                  <td className="px-4 py-3 text-foreground">
+                    <Link
+                      to={r.open.to}
+                      params={{ id: r.open.id }}
+                      className="text-primary hover:underline"
+                      title={r.open.to === "/contracts/$id" ? "افتح العقد" : "افتح الفاتورة"}
+                    >
+                      {r.label}
+                    </Link>
+                  </td>
                   <td
                     className={`px-4 py-3 font-medium ${r.amount >= 0 ? "text-foreground" : "text-success"}`}
                     dir="ltr"

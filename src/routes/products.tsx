@@ -28,6 +28,7 @@ import {
 } from "@/lib/supabase-queries";
 import { useOwnerPasswordConfirm } from "@/hooks/use-owner-password-confirm";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedState } from "@/hooks/use-remembered-state";
 import type { Product } from "@/types";
 
 export const Route = createFileRoute("/products")({
@@ -102,7 +103,10 @@ function ProductsPage() {
   const createGoodsMutation = useCreateGoodsProducts(session?.tenant_id);
   const [goodsFormOpen, setGoodsFormOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false); // بند 88 — رفع شيت إكسيل
-  const [kindFilter, setKindFilter] = useState<"all" | "device" | "goods">("all");
+  const [kindFilter, setKindFilter] = useRememberedState<"all" | "device" | "goods">(
+    "products:kind",
+    "all",
+  );
 
   if (!session) return null;
   // Extracted so nested closures below see a plain `string`, not the `Session | null` union

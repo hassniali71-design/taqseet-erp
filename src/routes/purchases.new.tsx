@@ -14,6 +14,8 @@ import {
   useSuppliers,
 } from "@/lib/supabase-queries";
 import { useRequireSession } from "@/hooks/use-session";
+import { forgetDraft, hasDraft, useDraftField } from "@/hooks/use-remembered-state";
+import { DraftBanner } from "@/components/DraftBanner";
 import { useTenantFeatures } from "@/hooks/use-tenant-features";
 import { unitOptionsFor, unitQtyLabel } from "@/lib/units";
 import { useErrorSound } from "@/hooks/use-error-sound";
@@ -37,18 +39,22 @@ type CartLine = {
 function NewPurchasePage() {
   const session = useRequireSession();
   const navigate = useNavigate();
-  const [supplierId, setSupplierId] = useState("");
-  const [cart, setCart] = useState<CartLine[]>([]);
+  const [supplierId, setSupplierId] = useDraftField("purchase", "supplierId", "");
+  const [cart, setCart] = useDraftField<CartLine[]>("purchase", "cart", []);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [selectedUnitId, setSelectedUnitId] = useState(""); // بند 89 — "" = القطعة
   const [unitCost, setUnitCost] = useState("");
   const [serialInputs, setSerialInputs] = useState<string[]>([""]);
   const [error, setError] = useState<string | null>(null);
+  // بند 99 — كان فيه فاتورة متسابة لما الصفحة فتحت؟
+  const [hadDraft, setHadDraft] = useState(() => hasDraft("purchase"));
   useErrorSound(error);
-  const [issueDate, setIssueDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [returnPeriodDays, setReturnPeriodDays] = useState("");
-  const [immediatePayment, setImmediatePayment] = useState("");
+  const [issueDate, setIssueDate] = useDraftField("purchase", "issueDate", () =>
+    new Date().toISOString().slice(0, 10),
+  );
+  const [returnPeriodDays, setReturnPeriodDays] = useDraftField("purchase", "returnPeriodDays", "");
+  const [immediatePayment, setImmediatePayment] = useDraftField("purchase", "immediatePayment", "");
   const [showNewProductForm, setShowNewProductForm] = useState(false);
   const [newProductName, setNewProductName] = useState("");
   const [newProductCash, setNewProductCash] = useState("");
@@ -278,6 +284,7 @@ function NewPurchasePage() {
       {
         onSuccess: (purchase) => {
           playSound("done");
+          forgetDraft("purchase");
           void navigate({ to: "/purchases/$id", params: { id: purchase.id } });
         },
         onError: (e) => setError(e instanceof Error ? e.message : "حدث خطأ"),
@@ -290,6 +297,18 @@ function NewPurchasePage() {
       <AppSidebar session={session} />
       <main className="flex-1 mx-auto max-w-5xl px-4 py-8">
         <h1 className="text-2xl font-bold text-foreground">أمر شراء جديد</h1>
+        <DraftBanner
+          show={hadDraft && cart.length > 0}
+          onReset={() => {
+            forgetDraft("purchase");
+            setHadDraft(false);
+            setSupplierId("");
+            setCart([]);
+            setIssueDate(new Date().toISOString().slice(0, 10));
+            setReturnPeriodDays("");
+            setImmediatePayment("");
+          }}
+        />
         <p className="mt-1 text-sm text-muted-foreground">
           الاستلام هنا فوري: تأكيد الأمر يحدّث المخزون وينشئ السيريالات المطلوبة مباشرة.
         </p>

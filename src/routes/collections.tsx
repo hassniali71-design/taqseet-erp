@@ -19,6 +19,7 @@ import { matchesSearch } from "@/lib/text-filter";
 import { pendingCollectedFor, useOutbox } from "@/lib/outbox";
 import { sendTenantReminderSweepServer } from "@/lib/twilio-server";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedScroll, useRememberedState } from "@/hooks/use-remembered-state";
 import { useErrorSound } from "@/hooks/use-error-sound";
 import { playSound } from "@/lib/sounds";
 import type { Installment, InstallmentStatus } from "@/types";
@@ -62,8 +63,12 @@ type Row = {
 function CollectionsWorkbenchPage() {
   const session = useRequireSession();
   const [, forceRerender] = useState(0);
-  const [filter, setFilter] = useState<"all" | "due" | "overdue">("all");
-  const [search, setSearch] = useState("");
+  // بند 99 — الفلتر والبحث بيفضلوا لما يروح صفحة ويرجع.
+  const [filter, setFilter] = useRememberedState<"all" | "due" | "overdue">(
+    "collections:filter",
+    "all",
+  );
+  const [search, setSearch] = useRememberedState("collections:q", "");
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -150,6 +155,8 @@ function CollectionsWorkbenchPage() {
         .filter((r) => matchesSearch(search, r.customerName, r.customerCode)),
     [rows, filter, search],
   );
+
+  const tableScroll = useRememberedScroll("collections", filteredRows.length);
 
   const dueCount = useMemo(() => rows.filter((r) => r.effectiveStatus === "due").length, [rows]);
   const overdueCount = useMemo(
@@ -269,7 +276,10 @@ function CollectionsWorkbenchPage() {
         {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
         {successMessage && <p className="mt-3 text-sm text-success">{successMessage} ✓</p>}
 
-        <div className="mt-4 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card">
+        <div
+          ref={tableScroll}
+          className="mt-4 max-h-[26rem] overflow-y-auto overflow-x-auto rounded-xl border border-border bg-card"
+        >
           <table className="w-full text-right text-sm">
             <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
               <tr>

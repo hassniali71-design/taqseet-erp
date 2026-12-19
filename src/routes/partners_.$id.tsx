@@ -28,6 +28,7 @@ import {
   useWithdrawPartnerFunds,
 } from "@/lib/supabase-queries";
 import { useRequireSession } from "@/hooks/use-session";
+import { useRememberedState } from "@/hooks/use-remembered-state";
 import type { Installment, InstallmentStatus } from "@/types";
 
 export const Route = createFileRoute("/partners_/$id")({
@@ -79,8 +80,8 @@ function PartnerDetailPage() {
   const [showSecondPayoutAccount, setShowSecondPayoutAccount] = useState(false);
   const [payoutAccountId2, setPayoutAccountId2] = useState("");
   const [payoutAmount2, setPayoutAmount2] = useState("");
-  const [fundingSearch, setFundingSearch] = useState("");
-  const [profitSearch, setProfitSearch] = useState("");
+  const [fundingSearch, setFundingSearch] = useRememberedState(`partner:${id}:funding-q`, "");
+  const [profitSearch, setProfitSearch] = useRememberedState(`partner:${id}:profit-q`, "");
 
   useEffect(() => subscribeData(() => forceRerender((n) => n + 1)), []);
 
