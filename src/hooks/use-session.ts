@@ -10,17 +10,35 @@ import {
   type Session,
 } from "@/lib/data-store";
 
+/** بند 100 — بعد أول صفحة الجلسة بتتقرا على طول، فالصفحة الجديدة بترسم نفسها من أول مرة بدل ما ترسم
+ * شاشة فاضية الأول. أول تحميل بس هو اللي لازم يبدأ بـundefined (عشان يطابق رسم السيرفر). */
+let hydrated = false;
+
+/** آخر مرة السيرفر أكّد فيها إن الجلسة سليمة. التأكيد كان بيتعمل مع كل نقلة بين الصفحات (طلبين كل
+ * مرة)؛ دلوقتي مرة كل دقيقتين بالكتير، ومع كل رجوع للشباك زي ما كان. */
+const REVALIDATE_MS = 2 * 60_000;
+let verified: { userId: string; at: number } | null = null;
+
 /**
  * `undefined` = not yet checked (matches both the server render and the client's first paint,
  * since reading localStorage during render would desync SSR/CSR output and trigger a
  * hydration mismatch — see the note left in the original dashboard.tsx).
  */
 export function useSession(): Session | null | undefined {
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [session, setSession] = useState<Session | null | undefined>(() =>
+    hydrated ? getSession() : undefined,
+  );
 
   useEffect(() => {
-    setSession(getSession());
-    return subscribeData(() => setSession(getSession()));
+    hydrated = true;
+    const refresh = () =>
+      setSession((prev) => {
+        const next = getSession();
+        // نفس الجلسة = نفس القيمة، عشان الصفحة مترسمش نفسها مرة زيادة.
+        return prev && next && JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+      });
+    refresh();
+    return subscribeData(refresh);
   }, []);
 
   // الجلسة المخزَّنة محليًا ممكن تفضل شايفة المستخدم "داخل" حتى لو جلسة Supabase الحقيقية باظت
@@ -35,12 +53,16 @@ export function useSession(): Session | null | undefined {
       const cached = getSession();
       if (!cached) return;
       const valid = await validateSession(cached);
+      verified = valid ? { userId: cached.user_id, at: Date.now() } : null;
       if (!cancelled && !valid) {
         toast.error("انتهت الجلسة — سجّل دخول تاني");
         signOut();
       }
     }
-    void check();
+    const cached = getSession();
+    const fresh =
+      verified && verified.userId === cached?.user_id && Date.now() - verified.at < REVALIDATE_MS;
+    if (!fresh) void check();
     window.addEventListener("focus", check);
     return () => {
       cancelled = true;

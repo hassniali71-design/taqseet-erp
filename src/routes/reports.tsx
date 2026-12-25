@@ -2,6 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { MoreRows } from "@/components/ui/MoreRows";
+import { useRowWindow } from "@/hooks/use-row-window";
 import { CustomerStatement } from "@/components/CustomerStatement";
 import { DateInput } from "@/components/ui/DateInput";
 import { SalesTrendChart } from "@/components/ui/Charts";
@@ -173,6 +175,7 @@ function SalesReport({ from, to, tenantId }: { from: number; to: number; tenantI
       .reduce((sum, s) => sum + (s.total ?? 0), 0);
     return { label: String(day), value: total };
   });
+  const { visible: shownSales, more } = useRowWindow(sales); // بند 100
   const bestDay = dailyChartData.reduce(
     (best, d) => (d.value > best.value ? d : best),
     dailyChartData[0] ?? { label: "-", value: 0 },
@@ -228,7 +231,7 @@ function SalesReport({ from, to, tenantId }: { from: number; to: number; tenantI
             </tr>
           </thead>
           <tbody>
-            {sales.map((s) => (
+            {shownSales.map((s) => (
               <tr key={s.id} className="border-b border-border last:border-0">
                 <td className="px-4 py-3 font-medium text-foreground" dir="ltr">
                   {s.invoice_number}
@@ -242,6 +245,7 @@ function SalesReport({ from, to, tenantId }: { from: number; to: number; tenantI
                 </td>
               </tr>
             ))}
+            <MoreRows more={more} colSpan={4} />
             {sales.length === 0 && (
               <tr>
                 <td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">
@@ -291,6 +295,7 @@ function ContractsReport({ tenantId }: { tenantId: string }) {
     [rows, search],
   );
   const scrollRef = useRememberedScroll("reports:contracts", filtered.length);
+  const { visible: shownContracts, more } = useRowWindow(filtered, "reports:contracts"); // بند 100
 
   return (
     <section className="mt-6">
@@ -320,7 +325,7 @@ function ContractsReport({ tenantId }: { tenantId: string }) {
             </tr>
           </thead>
           <tbody>
-            {filtered.map(({ contract: c, remaining }) => (
+            {shownContracts.map(({ contract: c, remaining }) => (
               <tr key={c.id} className="border-b border-border last:border-0">
                 <td className="px-4 py-3 font-medium text-foreground">
                   <Link
@@ -352,6 +357,7 @@ function ContractsReport({ tenantId }: { tenantId: string }) {
                 </td>
               </tr>
             ))}
+            <MoreRows more={more} colSpan={5} />
             {filtered.length === 0 && (
               <tr>
                 <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">

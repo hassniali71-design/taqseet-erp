@@ -1,17 +1,19 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { toast } from "sonner";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { MoreRows } from "@/components/ui/MoreRows";
+import { useRowWindow } from "@/hooks/use-row-window";
+import { computeStockByProduct } from "@/lib/group-rows";
 import { GoodsProductForm } from "@/components/GoodsProductForm";
 import { GoodsSheetImport } from "@/components/GoodsSheetImport";
 import { useTenantFeatures } from "@/hooks/use-tenant-features";
 import { playSound } from "@/lib/sounds";
 import { subscribeData } from "@/lib/data-store";
 import {
-  computeProductStock,
   useCreateGoodsProducts,
   useCreateProduct,
   useCurrentTenantSettings,
@@ -108,6 +110,17 @@ function ProductsPage() {
     "all",
   );
 
+  // بند 100 — رصيد كل الأصناف في لفة واحدة (كان كل صنف بيلف على كل حركات المخزون مع كل رسم).
+  const stockBy = useMemo(
+    () => computeStockByProduct(products, allSerials, allMovements),
+    [products, allSerials, allMovements],
+  );
+  const shownProducts =
+    goodsEnabled && kindFilter !== "all"
+      ? products.filter((p) => (p.kind ?? "device") === kindFilter)
+      : products;
+  const { visible: visibleProducts, more } = useRowWindow(shownProducts);
+
   if (!session) return null;
   // Extracted so nested closures below see a plain `string`, not the `Session | null` union
   // TypeScript falls back to for a captured outer variable inside a function body.
@@ -115,10 +128,6 @@ function ProductsPage() {
 
   const categories = allCategories.filter((c) => c.active);
   const brands = allBrands.filter((b) => b.active);
-  const shownProducts =
-    goodsEnabled && kindFilter !== "all"
-      ? products.filter((p) => (p.kind ?? "device") === kindFilter)
-      : products;
 
   function startCreate() {
     setForm(EMPTY_FORM);
@@ -672,7 +681,7 @@ function ProductsPage() {
               </tr>
             </thead>
             <tbody>
-              {shownProducts.map((product) => (
+              {visibleProducts.map((product) => (
                 <tr key={product.id} className="border-b border-border last:border-0">
                   <td className="px-4 py-3 text-muted-foreground" dir="ltr">
                     {product.code}
@@ -690,12 +699,7 @@ function ProductsPage() {
                     {[product.brand, product.model].filter(Boolean).join(" / ") || "—"}
                   </td>
                   <td className="px-4 py-3 font-medium text-foreground" dir="ltr">
-                    {computeProductStock(
-                      product.id,
-                      product.serial_required,
-                      allSerials,
-                      allMovements,
-                    )}
+                    {stockBy.get(product.id) ?? 0}
                   </td>
                   <td className="px-4 py-3 font-medium text-foreground" dir="ltr">
                     {(product.cash_price ?? 0).toLocaleString("ar-EG")} ج.م
@@ -739,6 +743,7 @@ function ProductsPage() {
                   </td>
                 </tr>
               ))}
+              <MoreRows more={more} colSpan={7} />
               {shownProducts.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-4 py-6 text-center text-muted-foreground">

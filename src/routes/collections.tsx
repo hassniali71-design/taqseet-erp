@@ -3,6 +3,8 @@ import { useMutation } from "@tanstack/react-query";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { MoreRows } from "@/components/ui/MoreRows";
+import { useRowWindow } from "@/hooks/use-row-window";
 import { DateInput } from "@/components/ui/DateInput";
 import { SearchBox } from "@/components/ui/SearchBox";
 import { getDaysOverdue, getEffectiveInstallmentStatus, subscribeData } from "@/lib/data-store";
@@ -157,6 +159,8 @@ function CollectionsWorkbenchPage() {
   );
 
   const tableScroll = useRememberedScroll("collections", filteredRows.length);
+  // بند 100 — كل صف فيه خانة مبلغ وتاريخ وزرار؛ بنرسم اللي ظاهر والباقي مع النزول.
+  const { visible: shownRows, more } = useRowWindow(filteredRows, "collections");
 
   const dueCount = useMemo(() => rows.filter((r) => r.effectiveStatus === "due").length, [rows]);
   const overdueCount = useMemo(
@@ -293,7 +297,7 @@ function CollectionsWorkbenchPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredRows.map((row) => (
+              {shownRows.map((row) => (
                 <CollectionRow
                   key={row.contractId}
                   row={row}
@@ -303,6 +307,7 @@ function CollectionsWorkbenchPage() {
                   onCollect={handleCollect}
                 />
               ))}
+              <MoreRows more={more} colSpan={7} />
               {filteredRows.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-4 py-6 text-center text-muted-foreground">

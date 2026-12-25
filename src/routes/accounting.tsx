@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useTenantFeatures } from "@/hooks/use-tenant-features";
-import { useEffect, useState } from "react";
+import { useMemo, useEffect, useState } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { MoreRows } from "@/components/ui/MoreRows";
+import { useRowWindow } from "@/hooks/use-row-window";
 import { SearchBox } from "@/components/ui/SearchBox";
 import { subscribeData } from "@/lib/data-store";
 import { useJournalEntries } from "@/lib/supabase-queries";
@@ -37,9 +39,18 @@ function AccountingPage() {
 
   const { data: allEntries = [] } = useJournalEntries(session?.tenant_id);
 
-  if (!session) return null;
+  // بند 100
+  const entries = useMemo(
+    () => [...allEntries].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    [allEntries],
+  );
+  const filteredEntries = useMemo(
+    () => entries.filter((entry) => matchesSearch(search, entry.entry_number, entry.description)),
+    [entries, search],
+  );
+  const { visible: shownEntries, more } = useRowWindow(filteredEntries);
 
-  const entries = [...allEntries].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  if (!session) return null;
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -88,48 +99,47 @@ function AccountingPage() {
             className="mt-3"
           />
           <div className="mt-3 max-h-[40rem] space-y-3 overflow-y-auto">
-            {entries
-              .filter((entry) => matchesSearch(search, entry.entry_number, entry.description))
-              .map((entry) => (
-                <div
-                  key={entry.id}
-                  className="overflow-hidden rounded-xl border border-border bg-card"
-                >
-                  <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2">
-                    <span className="text-sm font-bold text-foreground" dir="ltr">
-                      {entry.entry_number}
-                    </span>
-                    <span className="text-xs text-muted-foreground">{entry.description}</span>
-                    <span className="text-xs text-muted-foreground" dir="ltr">
-                      {new Date(entry.created_at).toLocaleString("ar-EG")}
-                    </span>
-                  </div>
-                  <table className="w-full text-right text-sm">
-                    <thead className="text-xs text-muted-foreground">
-                      <tr>
-                        <th className="px-4 py-2 font-medium">الحساب</th>
-                        <th className="px-4 py-2 font-medium">مدين</th>
-                        <th className="px-4 py-2 font-medium">دائن</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {entry.lines.map((line, i) => (
-                        <tr key={i} className="border-t border-border">
-                          <td className="px-4 py-2 text-foreground">
-                            {line.account_code} — {line.account_name}
-                          </td>
-                          <td className="px-4 py-2 text-muted-foreground" dir="ltr">
-                            {line.debit > 0 ? line.debit.toLocaleString("ar-EG") : "—"}
-                          </td>
-                          <td className="px-4 py-2 text-muted-foreground" dir="ltr">
-                            {line.credit > 0 ? line.credit.toLocaleString("ar-EG") : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+            {shownEntries.map((entry) => (
+              <div
+                key={entry.id}
+                className="overflow-hidden rounded-xl border border-border bg-card"
+              >
+                <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2">
+                  <span className="text-sm font-bold text-foreground" dir="ltr">
+                    {entry.entry_number}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{entry.description}</span>
+                  <span className="text-xs text-muted-foreground" dir="ltr">
+                    {new Date(entry.created_at).toLocaleString("ar-EG")}
+                  </span>
                 </div>
-              ))}
+                <table className="w-full text-right text-sm">
+                  <thead className="text-xs text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2 font-medium">الحساب</th>
+                      <th className="px-4 py-2 font-medium">مدين</th>
+                      <th className="px-4 py-2 font-medium">دائن</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {entry.lines.map((line, i) => (
+                      <tr key={i} className="border-t border-border">
+                        <td className="px-4 py-2 text-foreground">
+                          {line.account_code} — {line.account_name}
+                        </td>
+                        <td className="px-4 py-2 text-muted-foreground" dir="ltr">
+                          {line.debit > 0 ? line.debit.toLocaleString("ar-EG") : "—"}
+                        </td>
+                        <td className="px-4 py-2 text-muted-foreground" dir="ltr">
+                          {line.credit > 0 ? line.credit.toLocaleString("ar-EG") : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+            <MoreRows more={more} />
             {entries.length === 0 && (
               <p className="rounded-xl border border-border bg-card px-4 py-6 text-center text-muted-foreground">
                 لا يوجد قيود بعد.

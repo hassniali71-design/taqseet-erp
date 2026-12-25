@@ -293,6 +293,7 @@ export function AppSidebar({ session }: { session: Session }) {
             await forgetPushOnSignOut();
             forgetRememberedPages();
             signOut();
+            queryClient.clear();
             void navigate({ to: "/login" });
           }}
           className="mt-2 flex w-full items-center justify-center gap-2 rounded-md border border-sidebar-border bg-sidebar-accent/40 px-3 py-1.5 text-xs font-bold text-sidebar-foreground transition-colors hover:bg-sidebar-accent"

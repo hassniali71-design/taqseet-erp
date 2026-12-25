@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowDownCircle, ArrowUpCircle, Wallet } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useMemo, useEffect, useState, type FormEvent } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { MoreRows } from "@/components/ui/MoreRows";
+import { useRowWindow } from "@/hooks/use-row-window";
 import { SearchBox } from "@/components/ui/SearchBox";
 import { LabeledValue } from "@/components/ui/LabeledValue";
 import { StatCard } from "@/components/ui/StatCard";
@@ -103,6 +105,20 @@ function TreasuryPage() {
 
   const movementsScroll = useRememberedScroll("treasury:movements", allMovements.length);
 
+  // بند 100 — الترتيب والبحث لما البيانات أو كلمة البحث تتغيّر بس، مش مع كل حرف في أي خانة.
+  const movements = useMemo(
+    () => [...allMovements].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    [allMovements],
+  );
+  const filteredMovements = useMemo(
+    () =>
+      movements.filter((m) =>
+        matchesSearch(movementSearch, MOVEMENT_TYPE_LABELS[m.type], m.reference, m.reason),
+      ),
+    [movements, movementSearch],
+  );
+  const { visible: shownMovements, more } = useRowWindow(filteredMovements, "treasury:movements");
+
   if (!session) return null;
   const actorUserId = session.user_id;
 
@@ -114,8 +130,6 @@ function TreasuryPage() {
   const closedShifts = allShifts
     .filter((s) => s.status === "closed")
     .sort((a, b) => (b.closed_at ?? "").localeCompare(a.closed_at ?? ""));
-
-  const movements = [...allMovements].sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   function handleCreateAccount(event: FormEvent) {
     event.preventDefault();
@@ -729,35 +743,27 @@ function TreasuryPage() {
                 </tr>
               </thead>
               <tbody>
-                {movements
-                  .filter((m) =>
-                    matchesSearch(
-                      movementSearch,
-                      MOVEMENT_TYPE_LABELS[m.type],
-                      m.reference,
-                      m.reason,
-                    ),
-                  )
-                  .map((m) => (
-                    <tr key={m.id} className="border-b border-border last:border-0">
-                      <td className="px-4 py-3 font-medium text-foreground">
-                        {MOVEMENT_TYPE_LABELS[m.type]}
-                      </td>
-                      <td
-                        className={`px-4 py-3 font-medium ${m.amount >= 0 ? "text-success" : "text-destructive"}`}
-                        dir="ltr"
-                      >
-                        {m.amount >= 0 ? "+" : ""}
-                        {m.amount.toLocaleString("ar-EG")}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground" dir="ltr">
-                        {m.reference ?? m.reason ?? "—"}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground" dir="ltr">
-                        {new Date(m.created_at).toLocaleString("ar-EG")}
-                      </td>
-                    </tr>
-                  ))}
+                {shownMovements.map((m) => (
+                  <tr key={m.id} className="border-b border-border last:border-0">
+                    <td className="px-4 py-3 font-medium text-foreground">
+                      {MOVEMENT_TYPE_LABELS[m.type]}
+                    </td>
+                    <td
+                      className={`px-4 py-3 font-medium ${m.amount >= 0 ? "text-success" : "text-destructive"}`}
+                      dir="ltr"
+                    >
+                      {m.amount >= 0 ? "+" : ""}
+                      {m.amount.toLocaleString("ar-EG")}
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground" dir="ltr">
+                      {m.reference ?? m.reason ?? "—"}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-muted-foreground" dir="ltr">
+                      {new Date(m.created_at).toLocaleString("ar-EG")}
+                    </td>
+                  </tr>
+                ))}
+                <MoreRows more={more} colSpan={4} />
                 {movements.length === 0 && (
                   <tr>
                     <td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">

@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { MoreRows } from "@/components/ui/MoreRows";
+import { useRowWindow } from "@/hooks/use-row-window";
 import { SearchBox } from "@/components/ui/SearchBox";
 import {
   useApproveExpense,
@@ -43,6 +45,16 @@ function ExpensesPage() {
   const approveExpenseMutation = useApproveExpense(session?.tenant_id);
 
   const tableScroll = useRememberedScroll("expenses", allExpenses.length);
+  // بند 100
+  const expenses = useMemo(
+    () => [...allExpenses].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    [allExpenses],
+  );
+  const filteredExpenses = useMemo(
+    () => expenses.filter((expense) => matchesSearch(search, expense.category, expense.reason)),
+    [expenses, search],
+  );
+  const { visible: shownExpenses, more } = useRowWindow(filteredExpenses, "expenses");
 
   if (!session) return null;
   const actorUserId = session.user_id;
@@ -50,7 +62,6 @@ function ExpensesPage() {
   const settings = settingsData ?? { expense_approval_threshold: 2000 };
   const accounts = allAccounts.filter((a) => a.active);
   const partners = allPartners.filter((p) => p.active);
-  const expenses = [...allExpenses].sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   function handleApprove(expenseId: string) {
     const note = window.prompt("ملاحظة الاعتماد (اختياري):", "");
@@ -244,64 +255,63 @@ function ExpensesPage() {
               </tr>
             </thead>
             <tbody>
-              {expenses
-                .filter((expense) => matchesSearch(search, expense.category, expense.reason))
-                .map((expense) => {
-                  const approver = expense.approved_by
-                    ? users.find((u) => u.id === expense.approved_by)
-                    : undefined;
-                  return (
-                    <tr key={expense.id} className="border-b border-border last:border-0">
-                      <td className="px-4 py-3 font-medium text-foreground">{expense.category}</td>
-                      <td className="px-4 py-3 text-muted-foreground" dir="ltr">
-                        {expense.amount.toLocaleString("ar-EG")} ج.م
-                      </td>
-                      <td className="px-4 py-3">
-                        {expense.charge_to === "partners" ? (
-                          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                            شركاء
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">
-                            {accounts.find((a) => a.id === expense.account_id)?.name ?? "خزينة"}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">{expense.reason}</td>
-                      <td className="px-4 py-3">
-                        {expense.needs_approval ? (
-                          <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
-                            يحتاج اعتماد
-                          </span>
-                        ) : expense.approved_at ? (
-                          <span
-                            className="rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success"
-                            title={approver ? `اعتمده ${approver.full_name}` : undefined}
-                          >
-                            معتمد{approver ? ` — ${approver.full_name}` : ""}
-                          </span>
-                        ) : (
-                          <span className="rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success">
-                            عادي
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground" dir="ltr">
-                        {new Date(expense.created_at).toLocaleString("ar-EG")}
-                      </td>
-                      <td className="px-4 py-3">
-                        {expense.needs_approval && (
-                          <button
-                            onClick={() => handleApprove(expense.id)}
-                            className="rounded-md border border-primary/40 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/10"
-                          >
-                            اعتماد
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
+              {shownExpenses.map((expense) => {
+                const approver = expense.approved_by
+                  ? users.find((u) => u.id === expense.approved_by)
+                  : undefined;
+                return (
+                  <tr key={expense.id} className="border-b border-border last:border-0">
+                    <td className="px-4 py-3 font-medium text-foreground">{expense.category}</td>
+                    <td className="px-4 py-3 text-muted-foreground" dir="ltr">
+                      {expense.amount.toLocaleString("ar-EG")} ج.م
+                    </td>
+                    <td className="px-4 py-3">
+                      {expense.charge_to === "partners" ? (
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                          شركاء
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          {accounts.find((a) => a.id === expense.account_id)?.name ?? "خزينة"}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground">{expense.reason}</td>
+                    <td className="px-4 py-3">
+                      {expense.needs_approval ? (
+                        <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
+                          يحتاج اعتماد
+                        </span>
+                      ) : expense.approved_at ? (
+                        <span
+                          className="rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success"
+                          title={approver ? `اعتمده ${approver.full_name}` : undefined}
+                        >
+                          معتمد{approver ? ` — ${approver.full_name}` : ""}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success">
+                          عادي
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-muted-foreground" dir="ltr">
+                      {new Date(expense.created_at).toLocaleString("ar-EG")}
+                    </td>
+                    <td className="px-4 py-3">
+                      {expense.needs_approval && (
+                        <button
+                          onClick={() => handleApprove(expense.id)}
+                          className="rounded-md border border-primary/40 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/10"
+                        >
+                          اعتماد
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              <MoreRows more={more} colSpan={7} />
               {expenses.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-4 py-6 text-center text-muted-foreground">

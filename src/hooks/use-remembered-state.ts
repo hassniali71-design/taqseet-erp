@@ -36,6 +36,14 @@ function write(key: string, value: unknown) {
   }
 }
 
+/** قراءة وكتابة مباشرة لنفس المخزن (بند 100 — عدد الصفوف المرسومة). */
+export function readRemembered<T>(key: string): T | undefined {
+  return read<T>(key).value;
+}
+export function writeRemembered(key: string, value: unknown) {
+  write(key, value);
+}
+
 /** زي `useState` بالظبط، بس القيمة بتفضل لما الصفحة تتقفل وتتفتح تاني. */
 export function useRememberedState<T>(
   key: string,

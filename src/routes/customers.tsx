@@ -5,6 +5,8 @@ import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { MoreRows } from "@/components/ui/MoreRows";
+import { useRowWindow } from "@/hooks/use-row-window";
 import { CustomerPermanentDelete } from "@/components/CustomerPermanentDelete";
 import { DateInput } from "@/components/ui/DateInput";
 import { SearchBox } from "@/components/ui/SearchBox";
@@ -142,6 +144,7 @@ function CustomersPage() {
   );
 
   const tableScroll = useRememberedScroll("customers", filteredCustomers.length);
+  const { visible: shownCustomers, more } = useRowWindow(filteredCustomers, "customers"); // بند 100
 
   if (!session) return null;
   // Extracted so nested closures below see a plain `string`, not the `Session | null` union
@@ -345,7 +348,7 @@ function CustomersPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredCustomers.map((customer) => {
+              {shownCustomers.map((customer) => {
                 const stats = statsByCustomer.get(customer.id);
                 const totalPurchased = stats?.totalPurchased ?? 0;
                 const exposure = stats?.exposure ?? 0;
@@ -432,6 +435,7 @@ function CustomersPage() {
                   </tr>
                 );
               })}
+              <MoreRows more={more} colSpan={10} />
               {filteredCustomers.length === 0 && (
                 <tr>
                   <td colSpan={10} className="px-4 py-6 text-center text-muted-foreground">

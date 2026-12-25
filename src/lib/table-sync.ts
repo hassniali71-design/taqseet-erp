@@ -214,6 +214,8 @@ export async function hydrateFromLocal(queryClient: QueryClient, tenantId: strin
       const queryKey = [table, tenantId];
       if (queryClient.getQueryData(queryKey) !== undefined) return;
       const snap = await localGet<Snapshot<Row>>(k);
+      // ممكن السيرفر يكون ردّ وإحنا بنقرا من الجهاز — نسخته أحدث، منكتبش فوقها.
+      if (queryClient.getQueryData(queryKey) !== undefined) return;
       if (snap) queryClient.setQueryData(queryKey, snap.rows, { updatedAt: snap.savedAt });
     }),
   );

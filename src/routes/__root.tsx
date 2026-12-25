@@ -131,7 +131,17 @@ function RootComponent() {
   // الحقيقي بييجي من: أي عملية على نفس الجهاز (invalidate فوري)، والتغييرات من أي جهاز تاني
   // لحظيًا (useRealtimeSync — محتاج migration 0028)، والرجوع للتاب بعد 5 دقايق.
   const [queryClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60_000 } } }),
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            staleTime: 5 * 60_000,
+            // بند 100 — البيانات بتفضل في الذاكرة طول ما البرنامج مفتوح. الافتراضي (5 دقايق) كان
+            // بيرمي جداول أي صفحة سابها من شوية، فالرجوع ليها كان بيبدأ بصفحة فاضية.
+            gcTime: 24 * 60 * 60_000,
+          },
+        },
+      }),
   );
 
   // التليفون: الجداول بتبقى كروت (بند 81).

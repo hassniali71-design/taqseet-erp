@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Clock,
@@ -15,12 +15,11 @@ import {
   Wallet,
 } from "lucide-react";
 import { AppSidebar } from "@/components/AppSidebar";
-import { SalesTrendChart } from "@/components/ui/Charts";
 import { LinkCard, Panel } from "@/components/ui/StatCard";
 import { getEffectiveInstallmentStatus } from "@/lib/data-store";
+import { computeStockByProduct, groupRows } from "@/lib/group-rows";
 import {
   computeAccountBalance,
-  computeProductStock,
   useCurrentTenant,
   useCurrentTenantSettings,
   useCustomers,
@@ -37,6 +36,11 @@ import {
 } from "@/lib/supabase-queries";
 import { useOwnerPasswordConfirm } from "@/hooks/use-owner-password-confirm";
 import { useRequireSession } from "@/hooks/use-session";
+
+// بند 100 — ملف الرسم البياني أكبر ملف في البرنامج؛ بيتحمّل لوحده بعد ما الأرقام تظهر.
+const SalesTrendChart = lazy(() =>
+  import("@/components/ui/Charts").then((m) => ({ default: m.SalesTrendChart })),
+);
 
 export const Route = createFileRoute("/dashboard")({
   component: DashboardPage,
@@ -89,10 +93,44 @@ function DashboardPage() {
   const { data: allAccounts = [] } = useTreasuryAccounts(session?.tenant_id);
   const { data: allTreasuryMovements = [] } = useTreasuryMovements(session?.tenant_id);
 
+  const graceDays = settingsData?.grace_period_days ?? 3;
+  // بند 100 — كانت بتتحسب مع كل رسم للصفحة، وكل عقد بيلف على كل أقساط المحل. نفس الشروط والأرقام.
+  const dayKey = new Date().toDateString();
+  const { contracts, dueTodayAmount, overdueAmount, overdueCount } = useMemo(() => {
+    void dayKey; // اليوم اتغيّر = الأقساط المستحقة اتغيّرت
+    const contracts = contractsAll.filter(
+      (c) => c.status !== "settled" && c.status !== "settled_early",
+    );
+    const linesBy = groupRows(allInstallments, (i) => i.contract_id);
+    let dueTodayAmount = 0;
+    let overdueAmount = 0;
+    let overdueCount = 0;
+    for (const contract of contracts) {
+      for (const line of linesBy.get(contract.id) ?? []) {
+        if (line.status === "waived" || line.status === "rescheduled") continue;
+        const outstanding = Math.max(0, line.amount - line.paid_amount);
+        if (outstanding <= 0) continue;
+        const effective = getEffectiveInstallmentStatus(line, graceDays);
+        if (effective === "due") dueTodayAmount += outstanding;
+        if (effective === "overdue") {
+          overdueAmount += outstanding;
+          overdueCount += 1;
+        }
+      }
+    }
+    return { contracts, dueTodayAmount, overdueAmount, overdueCount };
+  }, [contractsAll, allInstallments, graceDays, dayKey]);
+
+  const lowStockProducts = useMemo(() => {
+    const stock = computeStockByProduct(products, allSerials, allMovements);
+    return products.filter(
+      (p) => p.active && !p.serial_required && (stock.get(p.id) ?? 0) < p.min_stock,
+    );
+  }, [products, allSerials, allMovements]);
+
   if (!session) return null;
 
   const sales = allSales.filter((s) => s.status === "completed");
-  const settings = settingsData ?? { grace_period_days: 3 };
 
   const today = new Date();
   const todaySalesTotal = sales
@@ -109,35 +147,6 @@ function DashboardPage() {
       .reduce((sum, s) => sum + s.total, 0);
     return { label: MONTH_LABELS_AR[monthDate.getMonth()] ?? "", value: total };
   });
-
-  const contracts = contractsAll.filter(
-    (c) => c.status !== "settled" && c.status !== "settled_early",
-  );
-  let dueTodayAmount = 0;
-  let overdueAmount = 0;
-  let overdueCount = 0;
-  for (const contract of contracts) {
-    const lines = allInstallments.filter(
-      (i) => i.contract_id === contract.id && i.status !== "waived" && i.status !== "rescheduled",
-    );
-    for (const line of lines) {
-      const outstanding = Math.max(0, line.amount - line.paid_amount);
-      if (outstanding <= 0) continue;
-      const effective = getEffectiveInstallmentStatus(line, settings.grace_period_days);
-      if (effective === "due") dueTodayAmount += outstanding;
-      if (effective === "overdue") {
-        overdueAmount += outstanding;
-        overdueCount += 1;
-      }
-    }
-  }
-
-  const lowStockProducts = products.filter(
-    (p) =>
-      p.active &&
-      !p.serial_required &&
-      computeProductStock(p.id, false, allSerials, allMovements) < p.min_stock,
-  );
 
   const pendingDeliveries = allDeliveryOrders.filter((d) => d.status !== "delivered").length;
   const pendingExpenses = allExpenses.filter((e) => e.needs_approval).length;
@@ -294,7 +303,9 @@ function DashboardPage() {
 
         <div className="mt-6">
           <Panel title="المبيعات آخر 5 شهور" description="إجمالي المبيعات النقدية المكتملة شهريًا">
-            <SalesTrendChart data={last5Months} />
+            <Suspense fallback={<div className="h-[220px]" />}>
+              <SalesTrendChart data={last5Months} />
+            </Suspense>
           </Panel>
         </div>
 

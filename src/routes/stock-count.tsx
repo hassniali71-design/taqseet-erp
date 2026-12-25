@@ -1,10 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { MoreRows } from "@/components/ui/MoreRows";
+import { useRowWindow } from "@/hooks/use-row-window";
+import { computeStockByProduct } from "@/lib/group-rows";
 import { SearchBox } from "@/components/ui/SearchBox";
 import {
-  computeProductStock,
   useAdjustStock,
   useInventoryMovements,
   useProducts,
@@ -40,9 +42,6 @@ function StockCountPage() {
   const { data: allMovements = [] } = useInventoryMovements(session?.tenant_id);
   const adjustStockMutation = useAdjustStock(session?.tenant_id);
 
-  if (!session) return null;
-  const actorUserId = session.user_id;
-
   // جرد المخزون — قائمة واحدة موحّدة لكل الأجهزة النشطة (مش جدولين منفصلين)، فيها كل
   // الكتالوج مع بعض. الأجهزة غير المرتبطة بسيريال قابلة للتعديل المباشر هنا؛ أجهزة السيريال
   // بتتعرض بنفس القائمة بس بعدّاد للقراءة فقط (تعديلها من قائمة السيريالات في صفحة الجهاز
@@ -59,6 +58,15 @@ function StockCountPage() {
       ? kindProducts.filter((p) => p.name.toLowerCase().includes(searchLower))
       : kindProducts
   ).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+  // بند 100 — رصيد كل الأصناف في لفة واحدة، والرسم للظاهر بس.
+  const stockBy = useMemo(
+    () => computeStockByProduct(allProducts, allSerials, allMovements),
+    [allProducts, allSerials, allMovements],
+  );
+  const { visible: visibleProducts, more } = useRowWindow(filteredProducts);
+
+  if (!session) return null;
+  const actorUserId = session.user_id;
 
   function submitRow(productId: string) {
     setError(null);
@@ -67,7 +75,7 @@ function StockCountPage() {
     const actual = Number(actualRaw);
     const product = allActiveProducts.find((p) => p.id === productId);
     if (!product) return;
-    const expected = computeProductStock(productId, false, allSerials, allMovements);
+    const expected = stockBy.get(productId) ?? 0;
     const diff = actual - expected;
     if (diff !== 0 && !reasons[productId]?.trim()) {
       setError("لازم تكتب سبب الفرق قبل الحفظ");
@@ -154,13 +162,8 @@ function StockCountPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredProducts.map((product) => {
-                const expected = computeProductStock(
-                  product.id,
-                  product.serial_required,
-                  allSerials,
-                  allMovements,
-                );
+              {visibleProducts.map((product) => {
+                const expected = stockBy.get(product.id) ?? 0;
                 if (product.serial_required) {
                   return (
                     <tr key={product.id} className="border-b border-border last:border-0">
@@ -246,6 +249,7 @@ function StockCountPage() {
                   </tr>
                 );
               })}
+              <MoreRows more={more} colSpan={6} />
               {filteredProducts.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-6 text-center text-muted-foreground">
